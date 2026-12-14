@@ -1,22 +1,26 @@
 // AR · carte d'invitation Bamako.ai S4 (suivi d'image MindAR + three.js).
-// Repère : la carte fait 1 unité de large (800 x 1100 px => 1 x 1.375). Le centre de la carte est l'origine.
+// Repère : la carte fait 1 unité de large (736 x 1062 px => 1 x 1.443). Le centre de la carte est l'origine.
 // Le "monde" (sol virtuel) part du bord bas de la carte : x = droite, y = haut depuis le sol, z = vers l'invité.
 import * as THREE from 'three';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
-import { createCohort, loadIdle, loadShirt } from './people.js?v=20261214g';
-import { createSeasons } from './seasons.js?v=20261214g';
+import { createCohort, loadIdle, loadShirt } from './people.js?v=20261214z';
+import { createSeasons } from './seasons.js?v=20261214y8';
 
 // ------------------------------------------------------------------ réglages à adapter
 const EVENT = {
-  dates: '16 · 17 · 18 DÉCEMBRE',          // la carte imprimée dit « date à confirmer » : à valider avant diffusion
-  place: 'La Pyramide du Souvenir, Bamako',
+  dates: 'JEUDI 17 DÉCEMBRE 2026 · 9 H 30',   // d’après la carte imprimée
+  place: 'Kabakoo, Missabougou, Bamako',
   whatsapp: '',                              // numéro au format international sans + (ex. 22370000000). Vide = l'invité choisit le contact
   message: 'Je réserve ma place pour le lancement de Kabakoo Sira (Bamako.ai, Saison 4 · Édition Balanzan).'
 };
-const CARD_H = 1.375;                        // hauteur de la carte pour une largeur de 1 (800 x 1100)
+const CARD_H = 1.443;                        // hauteur de la carte pour une largeur de 1 (736 x 1062)
+const FLOOR_PX = 775;                        // niveau où les modèles se posent sur la carte, en pixels depuis le haut (775 = au niveau de « Scanne le QR code » ; le bas de la carte n’est pas utilisé)
+const SEASON_Y = -0.05;                      // base des illustrations des saisons 1 à 3, dans le repère de l’ancre (0 = centre de la carte)
+const FLOOR_Y = CARD_H / 2 - (FLOOR_PX / 1062) * CARD_H;   // même niveau, dans le repère de l’ancre (0 = centre de la carte)                        // hauteur de la carte pour une largeur de 1 (736 x 1062)
 const COVER_OPACITY = 0;                        // filtre uni posé sur la carte : 0 = retiré (0.94 = fond aubergine en fondu, 1 = fond plein)
 const SHOW_LIGHTS = false;
 const SHOW_SPARKS = false;      // étincelles et confettis dorés (burst) : désactivés
+const SHOW_SCAN_RING = false;   // anneau doré du balayage LiDAR : invisible (le balayage des points continue)
 const PREVIEW = new URLSearchParams(location.search).has('preview');   // aperçu sur ordinateur, sans caméra
 const C = { aub: 0x55415D, cre: 0xF8F3EA, or: 0xF9D58B, lav: 0xC3A5C7, arg: 0xB85D3B, nuit: 0x2B1B3D, gold: 0xE8B84A, vert: 0x4A6B4E };
 
@@ -34,31 +38,59 @@ const SILENCE = 'data:audio/wav;base64,UklGRiQAAABXQVZFZm10IBAAAAABAAEARKwAAIhYA
 function unlockAudio() { voice.src = SILENCE; voice.play().catch(() => {}); }
 // Les navigateurs (surtout iOS) bloquent le son sans geste de l'utilisateur. L'animation joue donc seule, sans clic ;
 // si le son est bloqué, la séquence continue sur des durées fixes et la voix démarre, calée, au premier toucher.
-const DUR = { k1: 14, k2: 12, k3: 11, d4: 6, s2: 30, s3: 14, s4: 13 };
+const DUR = { k1: 38.84, k2: 31.74, k3: 30.99, d4: 9.68, s2: 48.59, s3: 32.2, s4: 36.31 };
 let fallbackTimer = 0, pending = null, gestureArmed = false;
-// Sous-titres : le texte de la voix off s'affiche phrase par phrase, calé sur l'audio.
-const TEXTS = {
-  k1: "Bienvenue ! Voici les saisons de Bamako.ai, à Kabakoo. Saison 1, en mai 2023 : l'IA. Le mois de l'IA au Mali, avec environ 6 000 participants.",
-  k2: "Saison 2, en 2024 : l'architecture. Décoloniser pour innover : on construit ensemble, et près de 4 000 visiteuses et visiteurs sont venus.",
-  k3: "Saison 3, en août 2025 : Soins radicaux. Prendre soin des autres et de toute la communauté, avec plus de 1 000 participantes et participants.",
-  d4: "Et la saison 4, c'est maintenant. C'est ici que tu arrives.",
-  s2: "Cette saison porte un nom : l'Édition Balanzan. Le balanzan est un arbre du Sahel, qui garde ses feuilles en saison sèche et donne de l'ombre à tout le monde. Regarde-le grandir : d'abord le tronc et les branches, puis les feuilles. En bambara, dyíríw veut dire « les arbres ». Et maintenant, un scan : le balanzan devient un nuage de points, puis il éclate en étoiles, comme un cosmos.",
-  s3: "Sous ces étoiles, la première cohorte, Waati 1 : Balanzan. 1 000 apprenantes et apprenants, de Bamako à Mopti. Dolí, « tenir debout » : ils se lèvent ensemble.",
-  s4: "Alors, tu viens ? Rendez-vous en décembre 2026, à La Pyramide du Souvenir, à Bamako. Le Nid de Bamako t'attend. Dis-nous si tu viens !"
+// Sous-titres : chaque phrase s’affiche à son heure exacte dans l’audio [début s, fin s, texte]. Les phrases en bambara (voix humaines de la partition Yɛrɛ-yɛrɛ) portent leur traduction française à la ligne.
+const CUES = {
+  k1: [[1, 4.6, "Viens. Assieds-toi un instant."],
+    [5.05, 12.01, "Je vais te raconter une histoire. L’histoire d’un arbre, et celle de Bamako.ai."],
+    [12.46, 18.46, "Tout commence en mai 2023, à Kabakoo. Saison 1 : l’IA."],
+    [18.91, 27.81, "Une graine qu’on plante. Et très vite, environ 6 000 personnes s’en approchent, curieuses, pour voir ce qui va pousser."],
+    [28.41, 38.85, "Mɔgɔ ye kisɛ ye, kisɛ dɔnbali.\n« La personne est un grain, un grain qu’on ne peut connaître. »"]],
+  k2: [[1, 3.62, "Alors la graine prend racine."],
+    [4.07, 8.22, "Saison 2, en 2024 : l’architecture."],
+    [8.67, 14.67, "Décoloniser pour innover : on bâtit ensemble, solidement, comme un tronc qui monte."],
+    [15.12, 19.82, "Près de 4 000 visiteuses et visiteurs sont venus s’y appuyer."],
+    [20.42, 31.75, "Dali bɔra tiw la.\n« La création est issue des signes, des signes divins. »"]],
+  k3: [[1, 3.57, "Puis l’arbre ouvre ses branches."],
+    [4.02, 8.75, "Saison 3, en août 2025 : Soins radicaux."],
+    [9.2, 13.32, "Prendre soin les uns des autres, et de toute la communauté."],
+    [13.77, 19.08, "Plus de 1 000 personnes sont venues, et personne n’est reparti comme il était arrivé."],
+    [19.68, 31.01, "Kɛnɛya.\n« La santé, kɛnɛya, fait connaître à la pensée le dessous des choses. »"]],
+  d4: [[1, 3.54, "Et maintenant, l’arbre est là."],
+    [3.99, 8.48, "La saison 4 commence. Et elle porte son nom."]],
+  s2: [[1, 2.87, "Le balanzan."],
+    [3.32, 12.49, "Un arbre du Sahel, têtu et généreux. Quand tout sèche autour de lui, il garde ses feuilles, et il donne de l’ombre à tout le monde."],
+    [12.94, 17.4, "Ses racines nourrissent la terre, et les champs qui l’entourent en profitent."],
+    [17.85, 22.87, "Regarde-le grandir : d’abord le tronc et les branches, puis les feuilles."],
+    [23.32, 26.97, "Écoute comment on parle des arbres, en bambara."],
+    [27.57, 39.4, "Jiridɔn, sodɔn, jidɔn, yɛrɛdɔn ɲɔgɔn tɛ.\n« Savoir grimper aux arbres, monter à cheval, nager : tout cela est appréciable, mais rien ne vaut la connaissance de soi. »"],
+    [39.85, 47.39, "Et maintenant, regarde : le balanzan devient un nuage de points, puis il éclate en étoiles, comme un cosmos."]],
+  s3: [[1, 7.46, "Sous ces étoiles, des jeunes se lèvent : la première cohorte, Waati 1 : Balanzan."],
+    [7.91, 11.99, "1 000 apprenantes et apprenants, de Bamako à Mopti."],
+    [12.44, 16.44, "Ils se lèvent ensemble, et ils apprennent les uns des autres."],
+    [17.04, 32.21, "Dɔ bɛ dɔ dɔn, dɔ t’o dɔn ; dɔ tɛ dɔ dɔn, dɔ b’o dɔn.\n« Ce que l’un sait, l’autre l’ignore ; ce que l’un ignore, l’autre le sait. »"]],
+  s4: [[1, 4.24, "Cet arbre, on le plante avec toi."],
+    [4.69, 11.6, "Rendez-vous jeudi 17 décembre, à 9 h 30, à Kabakoo, à Missabougou, à Bamako."],
+    [12.05, 18.32, "Viens apprendre, viens rencontrer, viens construire, et viens t’asseoir à l’ombre du balanzan."],
+    [18.92, 30.15, "Diɲɛ ye barokɛyɔrɔ ye.\n« Le monde est un lieu de conversation. »"],
+    [30.6, 35.11, "Le Nid de Bamako t’attend. Dis-nous si tu viens !"]]
 };
+// « respiration » : fondu au noir complet entre deux étapes (inspiré de l'installation Yɛrɛ-yɛrɛ)
+// La respiration est un plan noir posé sur la carte seulement (jamais sur l'écran de l'utilisateur).
+const BREATH = { level: 0, target: 0, rate: 3 };
+function breath(toBlack, ms, from) { if (from !== undefined) BREATH.level = from; BREATH.target = toBlack ? 0.96 : 0; BREATH.rate = 3000 / Math.max(120, ms); }
 let subTimer = 0;
 function hideSubs() { clearInterval(subTimer); const e = document.getElementById('sub'); if (e) { e.classList.remove('on'); e.textContent = ''; } }
 function showSubs(name, t0) {
-  clearInterval(subTimer); const e = document.getElementById('sub'); const txt = TEXTS[name]; if (!e || !txt) return;
-  const parts = txt.split(/(?<=[.!?])\s+|(?<=:)\s+/).filter(Boolean), total = parts.reduce((a, p) => a + p.length, 0);
-  let last = -1;
+  clearInterval(subTimer); const e = document.getElementById('sub'); const cues = CUES[name]; if (!e || !cues) return;
+  e.style.whiteSpace = 'pre-line'; let last = -2;
   const tick = () => {
-    const dur = (isFinite(voice.duration) && voice.duration > 1 && !voice.src.startsWith('data:')) ? voice.duration : (DUR[name] || 6);
-    const f = Math.min(0.999, (performance.now() - t0) / 1000 / dur); let acc = 0, idx = parts.length - 1;
-    for (let i = 0; i < parts.length; i++) { acc += parts[i].length / total; if (f < acc) { idx = i; break; } }
-    if (idx !== last) { last = idx; e.textContent = parts[idx]; e.classList.add('on'); }
+    const t = (performance.now() - t0) / 1000; let idx = -1;
+    for (let i = 0; i < cues.length; i++) if (t >= cues[i][0] - 0.1 && t < cues[i][1] + 0.4) idx = i;
+    if (idx !== last) { last = idx; if (idx < 0) { e.classList.remove('on'); } else { e.textContent = cues[idx][2]; e.classList.add('on'); } }
   };
-  tick(); subTimer = setInterval(tick, 120);
+  tick(); subTimer = setInterval(tick, 100);
 }
 function stopVoice() { clearTimeout(fallbackTimer); voice.onended = null; voice.pause(); hideSubs(); }
 function showSoundHint(on) { const e = document.getElementById('snd'); if (e) e.classList.toggle('on', on); }
@@ -69,7 +101,7 @@ function armGesture() {
     showSoundHint(false); gestureArmed = false;
     if (!pending) return;
     const { name, t0 } = pending; pending = null;
-    voice.src = `public/audio/${name}.mp3`; voice.muted = muted;
+    voice.src = `public/audio/${name}.mp3?v=20261214y8`; voice.muted = muted;
     voice.addEventListener('loadedmetadata', () => { const el = (performance.now() - t0) / 1000; if (el < voice.duration - 0.3) voice.currentTime = el; }, { once: true });
     voice.play().catch(() => {});
   };
@@ -77,7 +109,7 @@ function armGesture() {
 }
 function playClip(name, onend) {
   stopVoice(); pending = null; showSoundHint(false); const t0 = performance.now();
-  voice.src = `public/audio/${name}.mp3`; voice.muted = muted; voice.onended = onend;
+  voice.src = `public/audio/${name}.mp3?v=20261214y8`; voice.muted = muted; voice.onended = onend;
   showSubs(name, t0);
   const p = voice.play();
   if (p && p.catch) p.catch(() => {
@@ -95,11 +127,11 @@ manager.onProgress = (_u, i, n) => setLoad(0.1 + 0.8 * i / n);
 
 const assets = {};
 async function loadAssets() {
-  const gltf = await new GLTFLoader(manager).loadAsync('public/models/balanzan.glb?v=20261214g');
+  const gltf = await new GLTFLoader(manager).loadAsync('public/models/balanzan.glb?v=20261214z');
   assets.gltf = gltf;
   await loadIdle('public/data/ped_idle.json'); await loadShirt('public/img/tshirt.png');
-  assets.nid = await new GLTFLoader(manager).loadAsync('public/models/nid.glb?v=20261214g');
-  try { await document.fonts.load('800 200px Rubik'); } catch (e) { /* police de secours */ }
+  assets.nid = await new GLTFLoader(manager).loadAsync('public/models/nid.glb?v=20261214z');
+  try { await Promise.all([document.fonts.load('800 200px Rubik'), document.fonts.load('italic 700 100px "Gentium Book Plus"'), document.fonts.load('italic 400 40px "Gentium Book Plus"'), document.fonts.load('700 25px Lato'), document.fonts.load('300 26px Lato')]); } catch (e) { /* police de secours */ }
   assets.leaf = await new THREE.TextureLoader(manager).loadAsync('public/img/feuilles.png');
   assets.leaf.flipY = false; assets.leaf.colorSpace = THREE.SRGBColorSpace; assets.leaf.anisotropy = 4;
 }
@@ -168,7 +200,7 @@ async function build(scene, camera, anchorGroup) {
     sh.lineTo(-w / 2, -h / 2 + r); sh.quadraticCurveTo(-w / 2, -h / 2, -w / 2 + r, -h / 2);
     const g = new THREE.ShapeGeometry(sh, 16); g.translate(0, h / 2, 0);   // origine au bord bas : la plaque se déroule vers le haut
     const m = new THREE.Mesh(g, new THREE.MeshBasicMaterial({ color: C.aub, transparent: true, opacity: 0, depthWrite: false })); m.position.set(0, -h / 2, 0.004); m.renderOrder = -1; anchorGroup.add(m); return m; })();
-  const world = new THREE.Group(); world.position.y = -CARD_H / 2; anchorGroup.add(world);
+  const world = new THREE.Group(); world.position.y = FLOOR_Y; anchorGroup.add(world);
 
   // lumières
   scene.add(new THREE.HemisphereLight(0xfff3dc, 0x55415D, 1.05));
@@ -192,7 +224,9 @@ async function build(scene, camera, anchorGroup) {
     m.rotation.x = -Math.PI / 2; m.position.y = 0.002; return m; };
 
   // ================= ÉTAPES 1 à 3 : une illustration 3D par saison (réseau lumineux + motifs), voir js/seasons.js
-  const seasons = createSeasons(world);
+  const seasons = createSeasons(world, SEASON_Y - FLOOR_Y, -SEASON_Y);   // les illustrations des saisons restent sur la carte (leur base un peu sous le centre), seul le reste de la scène est remonté
+  const breathPlane = new THREE.Mesh(new THREE.PlaneGeometry(1.08, CARD_H + 0.08), new THREE.MeshBasicMaterial({ color: 0x000000, transparent: true, opacity: 0, depthTest: false, depthWrite: false }));
+  breathPlane.position.set(0, -FLOOR_Y, 0.34); breathPlane.renderOrder = 60; breathPlane.visible = false; world.add(breathPlane);
 
   // ================= L'ARBRE (étapes 4 à 6)
   const tree = new THREE.Group(); world.add(tree);
@@ -398,12 +432,17 @@ async function build(scene, camera, anchorGroup) {
     if (i === 0) hint('');
     playClip(st.clip, () => {
       if (!S.auto || id !== S.runId) return;
-      if (i + 1 < SEQ.length) setTimeout(() => runStep(i + 1, id), 700); else { S.auto = false; hint(''); setTimeout(hideSubs, 1500); }
+      if (i + 1 < SEQ.length) {
+        const change = SEQ[i + 1].scene !== st.scene;   // noir complet seulement quand on change d'étape
+        if (change) breath(true, 800);
+        setTimeout(() => { runStep(i + 1, id); if (change) breath(false, 1400); }, change ? 1300 : 700);
+      } else { S.auto = false; hint(''); setTimeout(hideSubs, 1500); }
     });
   }
   // Reprend la séquence à une scène donnée : « Suivant » / « Retour » sautent, puis l'enchaînement automatique continue.
   function startAuto(scene = 0) {
     stopVoice(); S.auto = true; S.runId++; S.coverT = 0;
+    breath(false, scene === 0 ? 1800 : 400, scene === 0 ? 0.96 : undefined);
     if (scene <= TREE) { S.riseDone = false; S.riseT = -1; }
     if (scene < TREE) S.treeT = 0;
     const i = SEQ.findIndex((s) => s.scene === scene);
@@ -448,6 +487,7 @@ async function build(scene, camera, anchorGroup) {
     S.coverT += dt; const cv = ease.inout(clamp01(S.coverT / 1.6)); cover.material.opacity = cv * COVER_OPACITY; cover.visible = cv > 0.002;   // fondu en filtre
     // ---- étapes 1 à 3 : illustrations 3D des saisons (elles se dissolvent en fondu quand on passe à la suivante)
     seasons.update(dt, S.scene, rdom ? rdom.height : 900, camera.fov);
+    BREATH.level += (BREATH.target - BREATH.level) * (1 - Math.exp(-dt * BREATH.rate)); breathPlane.material.opacity = BREATH.level; breathPlane.visible = BREATH.level > 0.01;
     // ---- arbre
     if (S.scene >= TREE) S.treeT += dt; else S.treeT = 0;
     const tt = S.scene === TREE ? S.t / S.slow : (S.scene > TREE ? 99 : 0);
@@ -462,7 +502,7 @@ async function build(scene, camera, anchorGroup) {
     if (S.scene > TREE || (S.scene === TREE && prog >= 1 && S.t > scanStart + scanDur + 1)) S.expT += dt;
     const expP = clamp01(S.expT / 3.6); CLOUD.uExp.value = expP;
     if (S.expT > 0 && !S.expShown && S.scene === TREE) { S.expShown = true; bubble({ k: 'Cosmos', t: 'Le balanzan devient poussière d\'étoiles', s: 'Chaque point rejoint le ciel.' }); }
-    scanRing.visible = prog > 0 && prog < 1; scanRing.position.y = Math.max(0, SCAN.value); scanRing.material.opacity = 0.9 * Math.sin(prog * Math.PI);
+    scanRing.visible = SHOW_SCAN_RING && prog > 0 && prog < 1; scanRing.position.y = Math.max(0, SCAN.value); scanRing.material.opacity = 0.9 * Math.sin(prog * Math.PI);
     if (S.scene === TREE && prog > 0 && !S.scanShown) { S.scanShown = true; bubble({ k: 'Scan LiDAR', t: 'Le balanzan en nuage de points', s: 'Chaque point est une mesure laser.' }); hint(''); }
     const tg = targets[Math.max(1, S.scene - 2)] || targets[1]; const k = 1 - Math.pow(0.0015, dt);
     tree.position.x += (tg.p[0] - tree.position.x) * k; tree.position.z += (tg.p[2] - tree.position.z) * k;
@@ -545,7 +585,7 @@ async function startAR() {
 async function startPreview() {
   const renderer = new THREE.WebGLRenderer({ antialias: true }); renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
   renderer.localClippingEnabled = true; renderer.setSize(innerWidth, innerHeight); renderer.outputColorSpace = THREE.SRGBColorSpace; $('ar').appendChild(renderer.domElement);
-  const scene = new THREE.Scene(); scene.background = new THREE.Color(0x3b2f3a);
+  const scene = new THREE.Scene(); scene.background = new THREE.Color(0x3b2f3a);   // aperçu sur ordinateur : pas de caméra, donc un fond neutre
   const camera = new THREE.PerspectiveCamera(48, innerWidth / innerHeight, 0.05, 20); camera.position.set(0.15, 0.1, 3.3); camera.lookAt(0, -0.2, 0.5);
   addEventListener('resize', () => { renderer.setSize(innerWidth, innerHeight); camera.aspect = innerWidth / innerHeight; camera.updateProjectionMatrix(); });
   const anchor = new THREE.Group(); scene.add(anchor);

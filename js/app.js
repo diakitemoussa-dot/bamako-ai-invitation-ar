@@ -3,8 +3,8 @@
 // Le "monde" (sol virtuel) part du bord bas de la carte : x = droite, y = haut depuis le sol, z = vers l'invité.
 import * as THREE from 'three';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
-import { createCohort, loadIdle, loadShirt } from './people.js?v=20261214d';
-import { createSeasons } from './seasons.js?v=20261214d';
+import { createCohort, loadIdle, loadShirt } from './people.js?v=20261214e';
+import { createSeasons } from './seasons.js?v=20261214e';
 
 // ------------------------------------------------------------------ réglages à adapter
 const EVENT = {
@@ -95,12 +95,28 @@ manager.onProgress = (_u, i, n) => setLoad(0.1 + 0.8 * i / n);
 
 const assets = {};
 async function loadAssets() {
-  const gltf = await new GLTFLoader(manager).loadAsync('public/models/balanzan.glb?v=20261214d');
+  const gltf = await new GLTFLoader(manager).loadAsync('public/models/balanzan.glb?v=20261214e');
   assets.gltf = gltf;
   await loadIdle('public/data/ped_idle.json'); await loadShirt('public/img/tshirt.png');
-  assets.nid = await new GLTFLoader(manager).loadAsync('public/models/nid.glb?v=20261214d');
+  assets.nid = await new GLTFLoader(manager).loadAsync('public/models/nid.glb?v=20261214e');
+  try { await document.fonts.load('800 200px Rubik'); } catch (e) { /* police de secours */ }
   assets.leaf = await new THREE.TextureLoader(manager).loadAsync('public/img/feuilles.png');
   assets.leaf.flipY = false; assets.leaf.colorSpace = THREE.SRGBColorSpace; assets.leaf.anisotropy = 4;
+}
+
+// Points du mot « Balanzan » (titre en 3D) : on écrit le mot sur un canvas, on garde des pixels au hasard, puis on les épaissit en profondeur.
+// Coordonnées unitaires : x de -0.5 à 0.5 (le mot fait 1 de large), y vers le haut, z = épaisseur.
+function wordTargets(text, count) {
+  const W = 1600, H = 360, cv = document.createElement('canvas'); cv.width = W; cv.height = H; const g = cv.getContext('2d');
+  g.fillStyle = '#fff'; g.textAlign = 'center'; g.textBaseline = 'middle';
+  let fs = 300; do { g.font = `800 ${fs}px Rubik, system-ui, sans-serif`; fs -= 10; } while (g.measureText(text).width > W * 0.96 && fs > 40);
+  g.fillText(text, W / 2, H / 2 + 8);
+  const d = g.getImageData(0, 0, W, H).data, px = []; let x0 = W, x1 = 0, y0 = H, y1 = 0;
+  for (let y = 0; y < H; y += 2) for (let x = 0; x < W; x += 2) if (d[(y * W + x) * 4 + 3] > 128) { px.push(x, y); x0 = Math.min(x0, x); x1 = Math.max(x1, x); y0 = Math.min(y0, y); y1 = Math.max(y1, y); }
+  const k = x1 - x0, cx = (x0 + x1) / 2, cy = (y0 + y1) / 2, out = new Float32Array(count * 3), m = px.length / 2;
+  for (let i = 0; i < count; i++) { const j = Math.floor(Math.random() * m) * 2;
+    out[i * 3] = (px[j] - cx) / k + (Math.random() - 0.5) * 0.002; out[i * 3 + 1] = -(px[j + 1] - cy) / k + (Math.random() - 0.5) * 0.002; out[i * 3 + 2] = (Math.random() - 0.5) * 0.05; }
+  return out;
 }
 
 // ------------------------------------------------------------------ matériaux de l'arbre (croissance dans le shader)
@@ -191,11 +207,15 @@ async function build(scene, camera, anchorGroup) {
     const n = P.length / 3, D = new Float32Array(n * 3), R2 = new Float32Array(n * 2);
     for (let i = 0; i < n; i++) { const u = Math.random() * 2 - 1, a = Math.random() * Math.PI * 2, r = Math.sqrt(1 - u * u);
       D[i * 3] = r * Math.cos(a); D[i * 3 + 1] = u; D[i * 3 + 2] = r * Math.sin(a); R2[i * 2] = Math.random(); R2[i * 2 + 1] = Math.random(); }
+    // une partie des points (au hasard) sert à former le titre « Balanzan » : leur cible est stockée dans aTxt
+    const TX = new Float32Array(n * 3), WF = new Float32Array(n), tg = wordTargets('Balanzan', Math.min(16000, Math.floor(n * 0.2))), tn = tg.length / 3; let kk = 0;
+    for (let i = 0; i < n && kk < tn; i++) { if (Math.random() < (tn - kk) / (n - i)) { WF[i] = 1; TX[i * 3] = tg[kk * 3]; TX[i * 3 + 1] = tg[kk * 3 + 1]; TX[i * 3 + 2] = tg[kk * 3 + 2]; kk++; } }
     const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.Float32BufferAttribute(P, 3)); g.setAttribute('color', new THREE.Float32BufferAttribute(Cc, 3));
+    g.setAttribute('aTxt', new THREE.BufferAttribute(TX, 3)); g.setAttribute('aW', new THREE.BufferAttribute(WF, 1));
     g.setAttribute('aDir', new THREE.BufferAttribute(D, 3)); g.setAttribute('aRnd', new THREE.BufferAttribute(R2, 2)); return g; })();
-  const CLOUD = { uScan: SCAN, uSize: { value: 0.1 }, uK: { value: 900 }, uTime: { value: 0 }, uExp: { value: 0 } };
+  const CLOUD = { uScan: SCAN, uSize: { value: 0.1 }, uK: { value: 900 }, uTime: { value: 0 }, uExp: { value: 0 }, uWd: { value: 0 }, uWordS: { value: 14 }, uWordC: { value: new THREE.Vector3() } };
   const cloudMat = new THREE.ShaderMaterial({ uniforms: CLOUD,
-    vertexShader: `attribute vec3 color; attribute vec3 aDir; attribute vec2 aRnd; uniform float uScan,uSize,uK,uTime,uExp; varying vec3 vCol; varying float vVis;
+    vertexShader: `attribute vec3 color; attribute vec3 aDir; attribute vec2 aRnd; attribute vec3 aTxt; attribute float aW; uniform float uScan,uSize,uK,uTime,uExp,uWd,uWordS; uniform vec3 uWordC; varying vec3 vCol; varying float vVis;
       void main(){
         float d = uScan - position.y; vVis = step(0.0, d); float fl = vVis * exp(-d * 0.9);
         float t = clamp((position.y + 0.3) / 13.2, 0.0, 1.0);
@@ -211,11 +231,18 @@ async function build(scene, camera, anchorGroup) {
         fin.z = -12.0 - abs(aDir.z) * R * 0.9;   // toujours derrière le plan de la carte (z local -10 à -12 selon l'étape)
         fin.x += sin(uTime * 0.3 + aRnd.x * 30.0) * 0.45 * e; fin.y += cos(uTime * 0.25 + aRnd.y * 30.0) * 0.45 * e;
         vec3 pos = mix(position, fin, e) + aDir * burst * 1.6;
+        // titre « Balanzan » : une partie des étoiles se rassemble au-dessus de la carte et forme le mot en 3D (il pivote doucement)
+        float wd = uWd * uWd * (3.0 - 2.0 * uWd);
+        if (aW > 0.5) { float ang = sin(uTime * 0.5) * 0.35, ca = cos(ang), sa = sin(ang);
+          vec3 tt = vec3(ca * aTxt.x + sa * aTxt.z, aTxt.y, -sa * aTxt.x + ca * aTxt.z);
+          pos = mix(pos, uWordC + tt * uWordS, wd) + aDir * sin(wd * 3.14159) * 3.0; }
         vec3 star = mix(mix(lav, cre, aRnd.y), gold, step(0.7, aRnd.x)) * (0.55 + 0.45 * sin(uTime * (1.5 + aRnd.y * 3.0) + aRnd.x * 50.0));
         vCol = mix(vCol, star, e) + vec3(1.0, 0.95, 0.8) * burst * 0.7;
+        vCol = mix(vCol, mix(gold, cre, aRnd.y) * (1.1 + 0.3 * sin(uTime * 2.5 + aRnd.x * 40.0)), wd * aW);
         vec4 mv = modelViewMatrix * vec4(pos, 1.0); float sc = length(modelViewMatrix[0].xyz);
         float keep = step(fract(aDir.x * 43758.5 + aDir.z * 12.9898), 0.16);   // seule une étoile sur six subsiste : un ciel clairsemé
-        float sz = uSize * (1.0 + fl * 1.3) * (1.0 - 0.45 * e + e * aRnd.y * 0.5) * mix(1.0, keep, clamp(e * 2.5, 0.0, 1.0));
+        keep = max(keep, aW * step(0.001, wd));
+        float sz = uSize * (1.0 - 0.5 * wd * aW) * (1.0 + fl * 1.3) * (1.0 - 0.45 * e + e * aRnd.y * 0.5) * mix(1.0, keep, clamp(e * 2.5, 0.0, 1.0));
         gl_PointSize = vVis > 0.5 ? min(14.0, max(keep > 0.5 || e < 0.3 ? 1.5 : 0.0, sz * sc * uK / (-mv.z))) : 0.0;
         gl_Position = projectionMatrix * mv; }`,
     fragmentShader: `varying vec3 vCol; varying float vVis; void main(){ if (vVis < 0.5) discard; if (length(gl_PointCoord - 0.5) > 0.5) discard; gl_FragColor = vec4(vCol, 1.0); }` });
@@ -419,6 +446,9 @@ async function build(scene, camera, anchorGroup) {
     tree.position.x += (tg.p[0] - tree.position.x) * k; tree.position.z += (tg.p[2] - tree.position.z) * k;
     const ts = tree.scale.x + (tg.s - tree.scale.x) * k; tree.scale.setScalar(ts);
     treeBlob.scale.setScalar(1 / Math.max(ts, 0.001) * 0.078);
+    // titre « Balanzan » : centré au-dessus de la carte, en coordonnées de l'arbre (qui change d'échelle d'une étape à l'autre)
+    CLOUD.uWordS.value = 1.2 / Math.max(ts, 0.001); CLOUD.uWordC.value.set((0 - tree.position.x) / Math.max(ts, 0.001), (CARD_H + 0.2) / Math.max(ts, 0.001), (0.12 - tree.position.z) / Math.max(ts, 0.001));
+    CLOUD.uWd.value = ease.inout(clamp01((S.expT - 3.4) / 2.6));   // le mot se forme quand le ciel d'étoiles est en place
     tree.visible = S.scene >= TREE;
     treeBlob.material.opacity = ease.inout(clamp01(tt / 3)) * (1 - expP);
     treeSmall.scale.setScalar(targets[3].s); treeSmall.position.set(targets[3].p[0], 0, targets[3].p[2]);

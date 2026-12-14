@@ -57,13 +57,14 @@
   #dots{position:absolute;left:0;right:0;top:calc(var(--safe-t) + 118px);display:flex;justify-content:center;gap:8px}
   #dots i{width:9px;height:9px;border-radius:99px;background:rgba(248,243,234,.45)}
   #dots i.on{background:var(--or);width:26px}
+  #bubble,#dots{display:none}   /* encadré de titre et points de progression retirés */
   #bottom{position:absolute;left:0;right:0;bottom:calc(16px + var(--safe-b));display:flex;flex-direction:column;align-items:center;gap:10px;pointer-events:none}
   #bottom .btn{pointer-events:auto}
   #answers{display:none;gap:8px;pointer-events:auto;flex-wrap:wrap;justify-content:center;max-width:94vw}
   #answers .btn{min-height:46px;padding:0 20px;font-size:15px}
   #answers.on{display:flex}
   #hint{font:700 13px var(--body);color:var(--creme);background:rgba(43,27,61,.72);padding:7px 14px;border-radius:999px;pointer-events:none;transition:opacity .3s}
-  #nav{display:flex;gap:10px;pointer-events:auto}
+  #nav{display:none}   /* boutons Retour / Rejouer / Suivant retirés : l'expérience s'enchaîne seule */
   #lost{position:fixed;left:50%;bottom:calc(88px + var(--safe-b));transform:translateX(-50%);z-index:11;background:var(--creme);color:var(--nuit);border-radius:999px;padding:9px 18px;font:700 14px var(--body);display:none;box-shadow:0 8px 20px rgba(0,0,0,.3)}
   #lost.on{display:block}
   #sub{display:none;max-width:min(92vw,420px);background:rgba(43,27,61,.86);color:var(--creme);border-radius:18px;padding:10px 16px;text-align:center;font:400 15px/1.38 var(--body);box-shadow:0 8px 22px rgba(0,0,0,.3);pointer-events:none}

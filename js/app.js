@@ -170,6 +170,7 @@ async function build(scene, camera, anchorGroup) {
   for (let j = 0; j <= 7; j++) { const z = fd * j / 7; gp.push(-fw / 2, 0.001, z, fw / 2, 0.001, z); }
   const gg = new THREE.BufferGeometry(); gg.setAttribute('position', new THREE.Float32BufferAttribute(gp, 3));
   const grid = new THREE.LineSegments(gg, new THREE.LineBasicMaterial({ color: C.or, transparent: true, opacity: 0.32 })); floor.add(grid);
+  floor.visible = false;   // sol quadrillé retiré
 
   const blobTex = (() => { const c = document.createElement('canvas'); c.width = c.height = 128; const g = c.getContext('2d');
     const r = g.createRadialGradient(64, 64, 4, 64, 64, 62); r.addColorStop(0, 'rgba(43,27,61,.55)'); r.addColorStop(1, 'rgba(43,27,61,0)');

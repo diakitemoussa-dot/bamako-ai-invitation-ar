@@ -4,7 +4,7 @@
 import * as THREE from 'three';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import { createCohort, loadIdle, loadShirt } from './people.js?v=20261214z';
-import { createSeasons } from './seasons.js?v=20261214y8';
+import { createSeasons } from './seasons.js?v=20261214y9';
 
 // ------------------------------------------------------------------ réglages à adapter
 const EVENT = {
@@ -101,7 +101,7 @@ function armGesture() {
     showSoundHint(false); gestureArmed = false;
     if (!pending) return;
     const { name, t0 } = pending; pending = null;
-    voice.src = `public/audio/${name}.mp3?v=20261214y8`; voice.muted = muted;
+    voice.src = `public/audio/${name}.mp3?v=20261214y9`; voice.muted = muted;
     voice.addEventListener('loadedmetadata', () => { const el = (performance.now() - t0) / 1000; if (el < voice.duration - 0.3) voice.currentTime = el; }, { once: true });
     voice.play().catch(() => {});
   };
@@ -109,7 +109,7 @@ function armGesture() {
 }
 function playClip(name, onend) {
   stopVoice(); pending = null; showSoundHint(false); const t0 = performance.now();
-  voice.src = `public/audio/${name}.mp3?v=20261214y8`; voice.muted = muted; voice.onended = onend;
+  voice.src = `public/audio/${name}.mp3?v=20261214y9`; voice.muted = muted; voice.onended = onend;
   showSubs(name, t0);
   const p = voice.play();
   if (p && p.catch) p.catch(() => {
@@ -126,14 +126,21 @@ const manager = new THREE.LoadingManager();
 manager.onProgress = (_u, i, n) => setLoad(0.1 + 0.8 * i / n);
 
 const assets = {};
-async function loadAssets() {
-  const gltf = await new GLTFLoader(manager).loadAsync('public/models/balanzan.glb?v=20261214z');
-  assets.gltf = gltf;
-  await loadIdle('public/data/ped_idle.json'); await loadShirt('public/img/tshirt.png');
-  assets.nid = await new GLTFLoader(manager).loadAsync('public/models/nid.glb?v=20261214z');
+async function loadAssets() {   // l essentiel seulement : de quoi démarrer tout de suite (les saisons 1 à 3 sont générées par le code)
+  setLoad(0.2);
+  await loadIdle('public/data/ped_idle.json'); setLoad(0.4); await loadShirt('public/img/tshirt.png'); setLoad(0.7);
   try { await Promise.all([document.fonts.load('800 200px Rubik'), document.fonts.load('italic 700 100px "Gentium Book Plus"'), document.fonts.load('italic 400 40px "Gentium Book Plus"'), document.fonts.load('700 25px Lato'), document.fonts.load('300 26px Lato')]); } catch (e) { /* police de secours */ }
-  assets.leaf = await new THREE.TextureLoader(manager).loadAsync('public/img/feuilles.png');
-  assets.leaf.flipY = false; assets.leaf.colorSpace = THREE.SRGBColorSpace; assets.leaf.anisotropy = 4;
+}
+// Le lourd se charge en arrière-plan, pendant que les saisons 1 à 3 se jouent : le balanzan (étape 4), puis le Nid (étape 6).
+async function loadHeavy() {
+  try {
+    const leafP = new THREE.TextureLoader().loadAsync('public/img/feuilles.png');
+    assets.gltf = await new GLTFLoader().loadAsync('public/models/balanzan.glb?v=20261214z');
+    const leaf = await leafP; leaf.flipY = false; leaf.colorSpace = THREE.SRGBColorSpace; leaf.anisotropy = 4; assets.leaf = leaf;
+    if (app) app.tryAttach();
+    assets.nid = await new GLTFLoader().loadAsync('public/models/nid.glb?v=20261214z');
+    if (app) app.tryAttach();
+  } catch (e) { console.error(e); fail('Le chargement a échoué. Vérifie ta connexion et recharge la page.'); }
 }
 
 // Points du mot « Balanzan » (titre en 3D) : on écrit le mot sur un canvas, on garde des pixels au hasard, puis on les épaissit en profondeur.
@@ -230,12 +237,12 @@ async function build(scene, camera, anchorGroup) {
 
   // ================= L'ARBRE (étapes 4 à 6)
   const tree = new THREE.Group(); world.add(tree);
-  const gl = assets.gltf.scene;
-  let barkSrc, leafSrc; gl.traverse((o) => { if (o.isMesh) { if (o.name.toLowerCase().includes('bark')) barkSrc = o; else leafSrc = o; } });
+  let barkSrc, leafSrc;   // trouvés à l arrivée du modèle (attachTree)
   const barkMat = growthMaterial(new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.95, metalness: 0 }), { taper: 2.2, delay: 0, girth: true, bark: true });
-  const leafMat = growthMaterial(new THREE.MeshStandardMaterial({ map: assets.leaf, vertexColors: true, alphaTest: 0.5, side: THREE.DoubleSide, roughness: 0.5, metalness: 0 }), { taper: 1.2, delay: 0, random: true });
+  const leafMat = growthMaterial(new THREE.MeshStandardMaterial({ map: null, vertexColors: true, alphaTest: 0.5, side: THREE.DoubleSide, roughness: 0.5, metalness: 0 }), { taper: 1.2, delay: 0, random: true });
   // Nuage de points « scan LiDAR » : un point sur deux des sommets du tronc, des branches et des cartes de feuilles.
-  const cloudGeo = (() => { const P = [], Cc = [];
+  let cloudGeo = null;
+  const makeCloudGeo = () => { const P = [], Cc = [];
     for (const src of [barkSrc, leafSrc]) { const pa = src.geometry.attributes.position, ca = src.geometry.attributes.color;
       for (let i = 0; i < pa.count; i += (src === barkSrc ? 1 : 2)) { P.push(pa.getX(i), pa.getY(i), pa.getZ(i)); Cc.push(ca ? ca.getX(i) : 0.6, ca ? ca.getY(i) : 0.6, ca ? ca.getZ(i) : 0.6); } }
     const n = P.length / 3, D = new Float32Array(n * 3), R2 = new Float32Array(n * 2);
@@ -246,7 +253,7 @@ async function build(scene, camera, anchorGroup) {
     for (let i = 0; i < n && kk < tn; i++) { if (Math.random() < (tn - kk) / (n - i)) { WF[i] = 1; TX[i * 3] = tg[kk * 3]; TX[i * 3 + 1] = tg[kk * 3 + 1]; TX[i * 3 + 2] = tg[kk * 3 + 2]; kk++; } }
     const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.Float32BufferAttribute(P, 3)); g.setAttribute('color', new THREE.Float32BufferAttribute(Cc, 3));
     g.setAttribute('aTxt', new THREE.BufferAttribute(TX, 3)); g.setAttribute('aW', new THREE.BufferAttribute(WF, 1));
-    g.setAttribute('aDir', new THREE.BufferAttribute(D, 3)); g.setAttribute('aRnd', new THREE.BufferAttribute(R2, 2)); return g; })();
+    g.setAttribute('aDir', new THREE.BufferAttribute(D, 3)); g.setAttribute('aRnd', new THREE.BufferAttribute(R2, 2)); g.setAttribute('aNid', new THREE.BufferAttribute(new Float32Array(n * 3), 3)); return g; };
   const CLOUD = { uScan: SCAN, uSize: { value: 0.1 }, uK: { value: 900 }, uTime: { value: 0 }, uExp: { value: 0 }, uWd: { value: 0 }, uWordS: { value: 14 }, uWordC: { value: new THREE.Vector3() }, uNt: { value: 0 }, uNf: { value: 0 }, uTreeS: { value: 0.066 }, uTreeP: { value: new THREE.Vector3() } };
   const cloudMat = new THREE.ShaderMaterial({ uniforms: CLOUD,
     vertexShader: `attribute vec3 color; attribute vec3 aDir; attribute vec2 aRnd; attribute vec3 aTxt; attribute float aW; attribute vec3 aNid; uniform float uNt,uNf,uTreeS; uniform vec3 uTreeP; uniform float uScan,uSize,uK,uTime,uExp,uWd,uWordS; uniform vec3 uWordC; varying vec3 vCol; varying float vVis;
@@ -286,11 +293,16 @@ async function build(scene, camera, anchorGroup) {
     fragmentShader: `varying vec3 vCol; varying float vVis; void main(){ if (vVis < 0.5) discard; if (length(gl_PointCoord - 0.5) > 0.5) discard; gl_FragColor = vec4(vCol, 1.0); }` });
   const scanRing = new THREE.Mesh(new THREE.RingGeometry(10.2, 11.0, 96), new THREE.MeshBasicMaterial({ color: C.or, transparent: true, opacity: 0, side: THREE.DoubleSide, depthWrite: false, blending: THREE.AdditiveBlending }));
   scanRing.rotation.x = -Math.PI / 2; scanRing.position.x = 1.5; scanRing.visible = false;
-  const mkTree = (withRing) => { const g = new THREE.Group();
+  const fillTree = (g, withRing) => {
     const b = new THREE.Mesh(barkSrc.geometry, barkMat), l = new THREE.Mesh(leafSrc.geometry, leafMat), p = new THREE.Points(cloudGeo, cloudMat);
-    b.frustumCulled = l.frustumCulled = p.frustumCulled = false; g.add(b, l, p); if (withRing) g.add(scanRing); return g; };
-  const treeMain = mkTree(true); tree.add(treeMain);
-  const treeSmall = mkTree(false); world.add(treeSmall); treeSmall.visible = false;
+    b.frustumCulled = l.frustumCulled = p.frustumCulled = false; g.add(b, l, p); if (withRing) g.add(scanRing); };
+  const treeMain = new THREE.Group(); tree.add(treeMain);
+  const treeSmall = new THREE.Group(); world.add(treeSmall); treeSmall.visible = false;
+  let treeReady = false, nidReady = false;
+  const attachTree = () => {   // appelé quand balanzan.glb et feuilles.png sont arrivés
+    assets.gltf.scene.traverse((o) => { if (o.isMesh) { if (o.name.toLowerCase().includes('bark')) barkSrc = o; else leafSrc = o; } });
+    leafMat.map = assets.leaf; leafMat.needsUpdate = true;
+    cloudGeo = makeCloudGeo(); fillTree(treeMain, true); fillTree(treeSmall, false); treeReady = true; };
   const treeBlob = blob(0.9, 0.55); tree.add(treeBlob);
 
   // ================= SCÈNE 3 : lumières et silhouettes
@@ -330,16 +342,16 @@ async function build(scene, camera, anchorGroup) {
   // ================= SCÈNE 4 : le Nid de Bamako
   const nid = new THREE.Group(); world.add(nid); nid.visible = false;
   // Nid de Bamako : modèle 3D fourni (public/models/nid.glb), centré, posé au sol et mis à l'échelle de la scène.
+  const nidMats = []; let nidFade = -1;   // remplis à l arrivée du modèle (attachNid) ; nidFade = dernière opacité appliquée
+  const nidBlob = blob(1.5, 0.95); nid.add(nidBlob); nid.position.set(-0.05, 0, 0.5);
+  const attachNid = () => {   // appelé quand nid.glb est arrivé (et que l arbre est prêt : le nuage de points vise la surface du Nid)
   const nidModel = assets.nid.scene; nidModel.updateMatrixWorld(true);
   const nbox = new THREE.Box3().setFromObject(nidModel), nsize = nbox.getSize(new THREE.Vector3()), nctr = nbox.getCenter(new THREE.Vector3());
   const nk = 0.95 / Math.max(nsize.x, nsize.z);            // la plus grande dimension au sol vaut ~0,95 unité (la carte fait 1)
   const nwrap = new THREE.Group(); nwrap.add(nidModel); nidModel.position.set(-nctr.x, -nbox.min.y, -nctr.z); nwrap.scale.setScalar(nk);
   // Apparition du Nid : fondu. Tous les matériaux passent de transparent à opaque (le Nid est rendu opaque une fois le fondu fini).
-  const nidMats = [];
   nidModel.traverse((o) => { if (!o.isMesh) return; o.frustumCulled = false; (Array.isArray(o.material) ? o.material : [o.material]).forEach((m) => { if (m) { m.side = THREE.FrontSide; nidMats.push(m); } }); });
-  let nidFade = -1;   // dernière opacité appliquée
   nid.add(nwrap);
-  const nidBlob = blob(1.5, 0.95); nid.add(nidBlob); nid.position.set(-0.05, 0, 0.5);
   // Cibles du nuage de points sur le Nid : points tirés au hasard à la surface du modèle (pondérés par l'aire des triangles), en repère « monde ».
   {
     world.updateMatrixWorld(true); const inv = new THREE.Matrix4().copy(world.matrixWorld).invert();
@@ -356,8 +368,11 @@ async function build(scene, camera, anchorGroup) {
       p.vt(lo, 0, A); p.vt(lo, 1, B); p.vt(lo, 2, Cv); const u = Math.sqrt(Math.random()), v = Math.random();
       NIDP[i * 3] = A.x * (1 - u) + B.x * u * (1 - v) + Cv.x * u * v; NIDP[i * 3 + 1] = A.y * (1 - u) + B.y * u * (1 - v) + Cv.y * u * v; NIDP[i * 3 + 2] = A.z * (1 - u) + B.z * u * (1 - v) + Cv.z * u * v;
     }
-    cloudGeo.setAttribute('aNid', new THREE.BufferAttribute(NIDP, 3));
+    const at = cloudGeo.attributes.aNid; at.array.set(NIDP); at.needsUpdate = true;
   }
+  nidReady = true;
+  };
+  const tryAttach = () => { if (!treeReady && assets.gltf && assets.leaf) attachTree(); if (treeReady && !nidReady && assets.nid) attachNid(); };
 
   // ================= particules (feuilles dorées, confettis)
   const bits = []; const bitGeo = new THREE.PlaneGeometry(0.035, 0.016);
@@ -401,7 +416,10 @@ async function build(scene, camera, anchorGroup) {
   function dots() { $('dots').innerHTML = [0, 1, 2, 3, 4, 5].map((i) => `<i class="${i === S.scene ? 'on' : ''}"></i>`).join(''); }
   function hint(t) { const h = $('hint'); h.textContent = t; h.style.opacity = t ? 1 : 0; }
 
+  let waitT = 0;
+  const needsWait = (n) => (n >= TREE && !treeReady) || (n >= NID && !nidReady);
   function goto(n) {
+    if (needsWait(n)) { hint('Le balanzan arrive…'); clearTimeout(waitT); waitT = setTimeout(() => goto(n), 400); return; }   // le modèle est encore en chargement
     const prev = S.scene; S.scene = Math.max(0, Math.min(NID, n)); S.t = 0; S.sel = -1; picker.visible = false;
     bubble(BUBBLES[S.scene], prev === S.scene); dots(); hint(HINTS[S.scene]);
     $('prev').style.visibility = S.scene === 0 ? 'hidden' : 'visible';
@@ -428,6 +446,7 @@ async function build(scene, camera, anchorGroup) {
   function runStep(i, id) {
     if (!S.auto || id !== S.runId) return;
     const st = SEQ[i];
+    if (needsWait(st.scene)) { hint('Le balanzan arrive…'); setTimeout(() => runStep(i, id), 400); return; }   // on attend le modèle, la séquence reprend toute seule
     if (i === 0 || st.scene !== S.scene) goto(st.scene);
     if (i === 0) hint('');
     playClip(st.clip, () => {
@@ -539,7 +558,7 @@ async function build(scene, camera, anchorGroup) {
       b.v.y -= 0.35 * dt; b.m.position.addScaledVector(b.v, dt); b.m.rotation.x += b.spin.x * dt; b.m.rotation.y += b.spin.y * dt; b.m.rotation.z += b.spin.z * dt; });
   }
 
-  return { world, update, goto, wire, startAuto, setDom: (d) => { rdom = d; }, S,
+  return { world, update, goto, wire, startAuto, tryAttach, setDom: (d) => { rdom = d; }, S,
     setLost: (v) => { S.lost = v; $('lost').classList.toggle('on', v); if (v) voice.pause(); else if (voice.src && !voice.ended && S.auto) voice.play().catch(() => {}); } };
 }
 
@@ -549,6 +568,7 @@ async function main() {
   try { await loadAssets(); } catch (e) { fail('Le chargement a échoué. Vérifie ta connexion et recharge la page.'); console.error(e); return; }
   setLoad(1); btn.disabled = false; $('intro-status').textContent = PREVIEW ? 'Démarrage…' : 'Autorise la caméra…';
 
+  loadHeavy();   // en arrière-plan, sans bloquer le bouton
   btn.onclick = async () => {
     unlockAudio(); btn.disabled = true;
     try {
@@ -571,7 +591,7 @@ async function startAR() {
   renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2)); renderer.localClippingEnabled = true;
   renderer.outputColorSpace = THREE.SRGBColorSpace;
   const anchor = mindar.addAnchor(0);
-  app = await build(scene, camera, anchor.group); app.setDom(renderer.domElement); app.wire();
+  app = await build(scene, camera, anchor.group); app.setDom(renderer.domElement); app.wire(); app.tryAttach();
   let started = false;
   anchor.onTargetFound = () => { $('scan').classList.remove('on'); app.setLost(false); if (!started) { started = true; app.startAuto(); } };
   anchor.onTargetLost = () => { app.setLost(true); };
@@ -591,7 +611,7 @@ async function startPreview() {
   const anchor = new THREE.Group(); scene.add(anchor);
   const tex = await new THREE.TextureLoader().loadAsync('public/img/card.png'); tex.colorSpace = THREE.SRGBColorSpace;
   const card = new THREE.Mesh(new THREE.PlaneGeometry(1, CARD_H), new THREE.MeshBasicMaterial({ map: tex })); anchor.add(card);
-  app = await build(scene, camera, anchor); app.setDom(renderer.domElement); app.wire();
+  app = await build(scene, camera, anchor); app.setDom(renderer.domElement); app.wire(); app.tryAttach();
   $('hud').classList.add('on'); const qs = new URLSearchParams(location.search);
   if (qs.has('scene')) app.goto(Number(qs.get('scene')) - 1); else app.startAuto();
   window.__app = app;

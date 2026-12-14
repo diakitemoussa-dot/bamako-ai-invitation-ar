@@ -5,7 +5,7 @@ import * as THREE from 'three';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import { FontLoader } from 'three/addons/loaders/FontLoader.js';
 import { TextGeometry } from 'three/addons/geometries/TextGeometry.js';
-import { createCohort, loadIdle, loadShirt } from './people.js';
+import { createCohort, loadIdle, loadShirt } from './people.js?v=20261214c';
 
 // ------------------------------------------------------------------ réglages à adapter
 const EVENT = {
@@ -97,10 +97,10 @@ manager.onProgress = (_u, i, n) => setLoad(0.1 + 0.8 * i / n);
 
 const assets = {};
 async function loadAssets() {
-  const gltf = await new GLTFLoader(manager).loadAsync('public/models/balanzan.glb');
+  const gltf = await new GLTFLoader(manager).loadAsync('public/models/balanzan.glb?v=20261214c');
   assets.gltf = gltf;
   await loadIdle('public/data/ped_idle.json'); await loadShirt('public/img/tshirt.png');
-  assets.nid = await new GLTFLoader(manager).loadAsync('public/models/nid.glb');
+  assets.nid = await new GLTFLoader(manager).loadAsync('public/models/nid.glb?v=20261214c');
   assets.leaf = await new THREE.TextureLoader(manager).loadAsync('public/img/feuilles.png');
   assets.leaf.flipY = false; assets.leaf.colorSpace = THREE.SRGBColorSpace; assets.leaf.anisotropy = 4;
   assets.font = await new FontLoader(manager).loadAsync('https://unpkg.com/three@0.160.1/examples/fonts/helvetiker_bold.typeface.json');

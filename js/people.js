@@ -3,7 +3,7 @@
 // Le skinning est refait en WebGL : une texture flottante contient la pose de chaque personne (quaternion + translation par os).
 // Animation = respiration (clip Idle de Taama, déjà adapté à ce squelette) + coucou fabriqué à la main sur les os du bras.
 import * as THREE from 'three';
-import { BONE_COUNT, BIND, buildPersonGeometry } from './ped_body.js?v=20261214e';
+import { BONE_COUNT, BIND, buildPersonGeometry } from './ped_body.js?v=20261214g';
 
 const POSE_W = 48;                                                          // texels par personne (voir pedSkin)
 const PARENT = [-1, -1, 1, 1, 3, 1, 5, -1, 7, 8, 9, -1, 11, 12, 13];

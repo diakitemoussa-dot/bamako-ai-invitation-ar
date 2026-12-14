@@ -3,8 +3,8 @@
 // Le "monde" (sol virtuel) part du bord bas de la carte : x = droite, y = haut depuis le sol, z = vers l'invité.
 import * as THREE from 'three';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
-import { createCohort, loadIdle, loadShirt } from './people.js?v=20261214e';
-import { createSeasons } from './seasons.js?v=20261214e';
+import { createCohort, loadIdle, loadShirt } from './people.js?v=20261214g';
+import { createSeasons } from './seasons.js?v=20261214g';
 
 // ------------------------------------------------------------------ réglages à adapter
 const EVENT = {
@@ -95,10 +95,10 @@ manager.onProgress = (_u, i, n) => setLoad(0.1 + 0.8 * i / n);
 
 const assets = {};
 async function loadAssets() {
-  const gltf = await new GLTFLoader(manager).loadAsync('public/models/balanzan.glb?v=20261214e');
+  const gltf = await new GLTFLoader(manager).loadAsync('public/models/balanzan.glb?v=20261214g');
   assets.gltf = gltf;
   await loadIdle('public/data/ped_idle.json'); await loadShirt('public/img/tshirt.png');
-  assets.nid = await new GLTFLoader(manager).loadAsync('public/models/nid.glb?v=20261214e');
+  assets.nid = await new GLTFLoader(manager).loadAsync('public/models/nid.glb?v=20261214g');
   try { await document.fonts.load('800 200px Rubik'); } catch (e) { /* police de secours */ }
   assets.leaf = await new THREE.TextureLoader(manager).loadAsync('public/img/feuilles.png');
   assets.leaf.flipY = false; assets.leaf.colorSpace = THREE.SRGBColorSpace; assets.leaf.anisotropy = 4;
@@ -213,9 +213,9 @@ async function build(scene, camera, anchorGroup) {
     const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.Float32BufferAttribute(P, 3)); g.setAttribute('color', new THREE.Float32BufferAttribute(Cc, 3));
     g.setAttribute('aTxt', new THREE.BufferAttribute(TX, 3)); g.setAttribute('aW', new THREE.BufferAttribute(WF, 1));
     g.setAttribute('aDir', new THREE.BufferAttribute(D, 3)); g.setAttribute('aRnd', new THREE.BufferAttribute(R2, 2)); return g; })();
-  const CLOUD = { uScan: SCAN, uSize: { value: 0.1 }, uK: { value: 900 }, uTime: { value: 0 }, uExp: { value: 0 }, uWd: { value: 0 }, uWordS: { value: 14 }, uWordC: { value: new THREE.Vector3() } };
+  const CLOUD = { uScan: SCAN, uSize: { value: 0.1 }, uK: { value: 900 }, uTime: { value: 0 }, uExp: { value: 0 }, uWd: { value: 0 }, uWordS: { value: 14 }, uWordC: { value: new THREE.Vector3() }, uNt: { value: 0 }, uNf: { value: 0 }, uTreeS: { value: 0.066 }, uTreeP: { value: new THREE.Vector3() } };
   const cloudMat = new THREE.ShaderMaterial({ uniforms: CLOUD,
-    vertexShader: `attribute vec3 color; attribute vec3 aDir; attribute vec2 aRnd; attribute vec3 aTxt; attribute float aW; uniform float uScan,uSize,uK,uTime,uExp,uWd,uWordS; uniform vec3 uWordC; varying vec3 vCol; varying float vVis;
+    vertexShader: `attribute vec3 color; attribute vec3 aDir; attribute vec2 aRnd; attribute vec3 aTxt; attribute float aW; attribute vec3 aNid; uniform float uNt,uNf,uTreeS; uniform vec3 uTreeP; uniform float uScan,uSize,uK,uTime,uExp,uWd,uWordS; uniform vec3 uWordC; varying vec3 vCol; varying float vVis;
       void main(){
         float d = uScan - position.y; vVis = step(0.0, d); float fl = vVis * exp(-d * 0.9);
         float t = clamp((position.y + 0.3) / 13.2, 0.0, 1.0);
@@ -236,15 +236,19 @@ async function build(scene, camera, anchorGroup) {
         if (aW > 0.5) { float ang = sin(uTime * 0.5) * 0.35, ca = cos(ang), sa = sin(ang);
           vec3 tt = vec3(ca * aTxt.x + sa * aTxt.z, aTxt.y, -sa * aTxt.x + ca * aTxt.z);
           pos = mix(pos, uWordC + tt * uWordS, wd) + aDir * sin(wd * 3.14159) * 3.0; }
+        // transition vers l'étape 6 : le mot et tout le ciel d'étoiles se rassemblent à la surface du Nid (cible aNid, en repère « monde »)
+        float nt = uNt * uNt * (3.0 - 2.0 * uNt);
+        pos = mix(pos, (aNid - uTreeP) / uTreeS, nt) + aDir * sin(nt * 3.14159) * 2.2;
         vec3 star = mix(mix(lav, cre, aRnd.y), gold, step(0.7, aRnd.x)) * (0.55 + 0.45 * sin(uTime * (1.5 + aRnd.y * 3.0) + aRnd.x * 50.0));
         vCol = mix(vCol, star, e) + vec3(1.0, 0.95, 0.8) * burst * 0.7;
         vCol = mix(vCol, mix(gold, cre, aRnd.y) * (1.1 + 0.3 * sin(uTime * 2.5 + aRnd.x * 40.0)), wd * aW);
+        vCol = mix(vCol, mix(vec3(0.62, 0.42, 0.2), vec3(0.98, 0.8, 0.48), aRnd.x) * 1.15, nt);
         vec4 mv = modelViewMatrix * vec4(pos, 1.0); float sc = length(modelViewMatrix[0].xyz);
         float keep = step(fract(aDir.x * 43758.5 + aDir.z * 12.9898), 0.16);   // seule une étoile sur six subsiste : un ciel clairsemé
-        keep = max(keep, aW * step(0.001, wd));
+        keep = max(max(keep, aW * step(0.001, wd)), nt);
         float sz = uSize * (1.0 - 0.5 * wd * aW) * (1.0 + fl * 1.3) * (1.0 - 0.45 * e + e * aRnd.y * 0.5) * mix(1.0, keep, clamp(e * 2.5, 0.0, 1.0));
-        gl_PointSize = vVis > 0.5 ? min(14.0, max(keep > 0.5 || e < 0.3 ? 1.5 : 0.0, sz * sc * uK / (-mv.z))) : 0.0;
-        gl_Position = projectionMatrix * mv; }`,
+        gl_PointSize = vVis > 0.5 ? min(14.0, max(keep > 0.5 || e < 0.3 ? 1.5 : 0.0, sz * sc * uK / (-mv.z))) * (1.0 - uNf) : 0.0;
+        gl_Position = uNf > 0.995 ? vec4(2.0, 2.0, 2.0, 1.0) : projectionMatrix * mv; }`,
     fragmentShader: `varying vec3 vCol; varying float vVis; void main(){ if (vVis < 0.5) discard; if (length(gl_PointCoord - 0.5) > 0.5) discard; gl_FragColor = vec4(vCol, 1.0); }` });
   const scanRing = new THREE.Mesh(new THREE.RingGeometry(10.2, 11.0, 96), new THREE.MeshBasicMaterial({ color: C.or, transparent: true, opacity: 0, side: THREE.DoubleSide, depthWrite: false, blending: THREE.AdditiveBlending }));
   scanRing.rotation.x = -Math.PI / 2; scanRing.position.x = 1.5; scanRing.visible = false;
@@ -302,6 +306,24 @@ async function build(scene, camera, anchorGroup) {
   let nidFade = -1;   // dernière opacité appliquée
   nid.add(nwrap);
   const nidBlob = blob(1.5, 0.95); nid.add(nidBlob); nid.position.set(-0.05, 0, 0.5);
+  // Cibles du nuage de points sur le Nid : points tirés au hasard à la surface du modèle (pondérés par l'aire des triangles), en repère « monde ».
+  {
+    world.updateMatrixWorld(true); const inv = new THREE.Matrix4().copy(world.matrixWorld).invert();
+    const A = new THREE.Vector3(), B = new THREE.Vector3(), Cv = new THREE.Vector3(), e1 = new THREE.Vector3(), e2 = new THREE.Vector3(), parts = []; let grand = 0;
+    nidModel.traverse((o) => { if (!o.isMesh || !o.geometry.attributes.position) return;
+      const pos = o.geometry.attributes.position, idx = o.geometry.index, nT = Math.floor((idx ? idx.count : pos.count) / 3), M = new THREE.Matrix4().multiplyMatrices(inv, o.matrixWorld), cum = new Float64Array(nT); let acc = 0;
+      const vt = (t, k, out) => out.fromBufferAttribute(pos, idx ? idx.getX(t * 3 + k) : t * 3 + k).applyMatrix4(M);
+      for (let t = 0; t < nT; t++) { vt(t, 0, A); vt(t, 1, B); vt(t, 2, Cv); acc += e1.subVectors(B, A).cross(e2.subVectors(Cv, A)).length() * 0.5; cum[t] = acc; }
+      if (acc > 0) { parts.push({ vt, cum, nT, total: acc, start: grand }); grand += acc; } });
+    const cnt = cloudGeo.attributes.position.count, NIDP = new Float32Array(cnt * 3);
+    for (let i = 0; i < cnt; i++) {
+      let r = Math.random() * grand, pi = 0; while (pi < parts.length - 1 && r > parts[pi].start + parts[pi].total) pi++;
+      const p = parts[pi], target = r - p.start; let lo = 0, hi = p.nT - 1; while (lo < hi) { const mid = (lo + hi) >> 1; if (p.cum[mid] < target) lo = mid + 1; else hi = mid; }
+      p.vt(lo, 0, A); p.vt(lo, 1, B); p.vt(lo, 2, Cv); const u = Math.sqrt(Math.random()), v = Math.random();
+      NIDP[i * 3] = A.x * (1 - u) + B.x * u * (1 - v) + Cv.x * u * v; NIDP[i * 3 + 1] = A.y * (1 - u) + B.y * u * (1 - v) + Cv.y * u * v; NIDP[i * 3 + 2] = A.z * (1 - u) + B.z * u * (1 - v) + Cv.z * u * v;
+    }
+    cloudGeo.setAttribute('aNid', new THREE.BufferAttribute(NIDP, 3));
+  }
 
   // ================= particules (feuilles dorées, confettis)
   const bits = []; const bitGeo = new THREE.PlaneGeometry(0.035, 0.016);
@@ -448,7 +470,10 @@ async function build(scene, camera, anchorGroup) {
     treeBlob.scale.setScalar(1 / Math.max(ts, 0.001) * 0.078);
     // titre « Balanzan » : centré au-dessus de la carte, en coordonnées de l'arbre (qui change d'échelle d'une étape à l'autre)
     CLOUD.uWordS.value = 1.2 / Math.max(ts, 0.001); CLOUD.uWordC.value.set((0 - tree.position.x) / Math.max(ts, 0.001), (CARD_H + 0.2) / Math.max(ts, 0.001), (0.12 - tree.position.z) / Math.max(ts, 0.001));
-    CLOUD.uWd.value = ease.inout(clamp01((S.expT - 3.4) / 2.6));   // le mot se forme quand le ciel d'étoiles est en place
+    CLOUD.uWd.value = ease.inout(clamp01((S.expT - 3.4) / 2.6));
+    CLOUD.uNt.value = S.scene === NID ? clamp01((S.t - 0.2) / 3.0) : 0;                       // étape 6 : tous les points rejoignent le Nid
+    CLOUD.uNf.value = S.scene === NID ? ease.inout(clamp01((S.t - 3.1) / 1.5)) : 0;           // puis ils s'effacent derrière le Nid plein
+    CLOUD.uTreeS.value = Math.max(ts, 0.001); CLOUD.uTreeP.value.copy(tree.position);   // le mot se forme quand le ciel d'étoiles est en place
     tree.visible = S.scene >= TREE;
     treeBlob.material.opacity = ease.inout(clamp01(tt / 3)) * (1 - expP);
     treeSmall.scale.setScalar(targets[3].s); treeSmall.position.set(targets[3].p[0], 0, targets[3].p[2]);
@@ -464,7 +489,7 @@ async function build(scene, camera, anchorGroup) {
     // ---- Nid
     nid.visible = S.scene === NID; nid.scale.setScalar(1);
     {
-      const fa = S.scene === NID ? ease.inout(clamp01((S.t - 0.3) / 2.2)) : 0;          // fondu de 0,3 s à 2,5 s
+      const fa = S.scene === NID ? ease.inout(clamp01((S.t - 2.8) / 1.8)) : 0;          // le Nid plein apparaît quand les points sont rassemblés (2,8 s à 4,6 s)
       if (Math.abs(fa - nidFade) > 0.002 || fa === 0 || fa === 1) { nidFade = fa;
         nidMats.forEach((m) => { const tr = fa < 0.999; if (m.transparent !== tr) { m.transparent = tr; m.needsUpdate = true; } m.opacity = fa; m.depthWrite = true; }); }
       nidBlob.scale.setScalar(1); if (nidBlob.material) { nidBlob.material.transparent = true; nidBlob.material.opacity = (nidBlob.material.userData.o0 ??= nidBlob.material.opacity) * fa; }

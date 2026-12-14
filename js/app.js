@@ -3,9 +3,8 @@
 // Le "monde" (sol virtuel) part du bord bas de la carte : x = droite, y = haut depuis le sol, z = vers l'invité.
 import * as THREE from 'three';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
-import { FontLoader } from 'three/addons/loaders/FontLoader.js';
-import { TextGeometry } from 'three/addons/geometries/TextGeometry.js';
-import { createCohort, loadIdle, loadShirt } from './people.js?v=20261214c';
+import { createCohort, loadIdle, loadShirt } from './people.js?v=20261214d';
+import { createSeasons } from './seasons.js?v=20261214d';
 
 // ------------------------------------------------------------------ réglages à adapter
 const EVENT = {
@@ -35,14 +34,13 @@ const SILENCE = 'data:audio/wav;base64,UklGRiQAAABXQVZFZm10IBAAAAABAAEARKwAAIhYA
 function unlockAudio() { voice.src = SILENCE; voice.play().catch(() => {}); }
 // Les navigateurs (surtout iOS) bloquent le son sans geste de l'utilisateur. L'animation joue donc seule, sans clic ;
 // si le son est bloqué, la séquence continue sur des durées fixes et la voix démarre, calée, au premier toucher.
-const DUR = { s1: 7, d1: 8, d2: 8, d3: 8, d4: 6, s2: 30, s3: 14, s4: 13 };
+const DUR = { k1: 14, k2: 12, k3: 11, d4: 6, s2: 30, s3: 14, s4: 13 };
 let fallbackTimer = 0, pending = null, gestureArmed = false;
 // Sous-titres : le texte de la voix off s'affiche phrase par phrase, calé sur l'audio.
 const TEXTS = {
-  s1: "Bienvenue ! Voici la route des quatre saisons de Bamako.ai, à Kabakoo.",
-  d1: "Saison 1, en mai 2023 : le mois de l'IA au Mali, avec environ 6 000 participants.",
-  d2: "Saison 2, en 2024 : Décoloniser pour innover, près de 4 000 visiteuses et visiteurs.",
-  d3: "Saison 3, en août 2025 : Soins radicaux, plus de 1 000 participantes et participants.",
+  k1: "Bienvenue ! Voici les saisons de Bamako.ai, à Kabakoo. Saison 1, en mai 2023 : l'IA. Le mois de l'IA au Mali, avec environ 6 000 participants.",
+  k2: "Saison 2, en 2024 : l'architecture. Décoloniser pour innover : on construit ensemble, et près de 4 000 visiteuses et visiteurs sont venus.",
+  k3: "Saison 3, en août 2025 : Soins radicaux. Prendre soin des autres et de toute la communauté, avec plus de 1 000 participantes et participants.",
   d4: "Et la saison 4, c'est maintenant. C'est ici que tu arrives.",
   s2: "Cette saison porte un nom : l'Édition Balanzan. Le balanzan est un arbre du Sahel, qui garde ses feuilles en saison sèche et donne de l'ombre à tout le monde. Regarde-le grandir : d'abord le tronc et les branches, puis les feuilles. En bambara, dyíríw veut dire « les arbres ». Et maintenant, un scan : le balanzan devient un nuage de points, puis il éclate en étoiles, comme un cosmos.",
   s3: "Sous ces étoiles, la première cohorte, Waati 1 : Balanzan. 1 000 apprenantes et apprenants, de Bamako à Mopti. Dolí, « tenir debout » : ils se lèvent ensemble.",
@@ -97,13 +95,12 @@ manager.onProgress = (_u, i, n) => setLoad(0.1 + 0.8 * i / n);
 
 const assets = {};
 async function loadAssets() {
-  const gltf = await new GLTFLoader(manager).loadAsync('public/models/balanzan.glb?v=20261214c');
+  const gltf = await new GLTFLoader(manager).loadAsync('public/models/balanzan.glb?v=20261214d');
   assets.gltf = gltf;
   await loadIdle('public/data/ped_idle.json'); await loadShirt('public/img/tshirt.png');
-  assets.nid = await new GLTFLoader(manager).loadAsync('public/models/nid.glb?v=20261214c');
+  assets.nid = await new GLTFLoader(manager).loadAsync('public/models/nid.glb?v=20261214d');
   assets.leaf = await new THREE.TextureLoader(manager).loadAsync('public/img/feuilles.png');
   assets.leaf.flipY = false; assets.leaf.colorSpace = THREE.SRGBColorSpace; assets.leaf.anisotropy = 4;
-  assets.font = await new FontLoader(manager).loadAsync('https://unpkg.com/three@0.160.1/examples/fonts/helvetiker_bold.typeface.json');
 }
 
 // ------------------------------------------------------------------ matériaux de l'arbre (croissance dans le shader)
@@ -178,42 +175,10 @@ async function build(scene, camera, anchorGroup) {
   const blob = (w, d) => { const m = new THREE.Mesh(new THREE.PlaneGeometry(w, d), new THREE.MeshBasicMaterial({ map: blobTex, transparent: true, depthWrite: false }));
     m.rotation.x = -Math.PI / 2; m.position.y = 0.002; return m; };
 
-  // ================= SCÈNE 1 : la route et les chiffres
-  const road = new THREE.Group(); world.add(road);
-  const curve = new THREE.CatmullRomCurve3([[0.02, 0, 1.42], [-0.34, 0, 1.12], [0.3, 0, 0.84], [-0.26, 0, 0.55], [0.14, 0, 0.32], [0.0, 0, 0.12]].map((a) => new THREE.Vector3(...a)));
-  const N = 90, W = 0.15, pos = [], idx = [];
-  const pts = curve.getSpacedPoints(N);
-  pts.forEach((p, i) => { const t = curve.getTangentAt(i / N); const nx = -t.z, nz = t.x; const l = Math.hypot(nx, nz);
-    pos.push(p.x + nx / l * W / 2, 0.004, p.z + nz / l * W / 2, p.x - nx / l * W / 2, 0.004, p.z - nz / l * W / 2); });
-  for (let i = 0; i < N; i++) { const a = i * 2; idx.push(a, a + 1, a + 2, a + 1, a + 3, a + 2); }
-  const rg = new THREE.BufferGeometry(); rg.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3)); rg.setIndex(idx); rg.computeVertexNormals();
-  const ribbon = new THREE.Mesh(rg, new THREE.MeshStandardMaterial({ color: C.gold, roughness: 0.4, metalness: 0.25, emissive: 0x6a4a10, emissiveIntensity: 0.35, side: THREE.DoubleSide, polygonOffset: true, polygonOffsetFactor: -2 }));
-  road.add(ribbon);
-  const dashes = new THREE.Group(); road.add(dashes);
-  for (let i = 2; i < N - 1; i += 3) { const p = pts[i], t = curve.getTangentAt(i / N);
-    const d = new THREE.Mesh(new THREE.BoxGeometry(0.012, 0.002, 0.028), new THREE.MeshBasicMaterial({ color: C.cre }));
-    d.position.set(p.x, 0.0075, p.z); d.rotation.y = Math.atan2(t.x, t.z); d.userData.i = i; dashes.add(d); }
+  // ================= ÉTAPES 1 à 3 : une illustration 3D par saison (réseau lumineux + motifs), voir js/seasons.js
+  const seasons = createSeasons(world);
 
-  const digits = []; const tappables = [];
-  const info = [
-    { k: 'SAISON 1 · 12-26 MAI 2023', t: 'Le mois de l\'IA au Mali', s: 'environ 6 000 participants' },
-    { k: 'SAISON 2 · MAI-JUIN 2024', t: 'Décoloniser pour innover', s: 'près de 4 000 visiteuses et visiteurs' },
-    { k: 'SAISON 3 · 29-31 AOÛT 2025', t: 'Soins radicaux', s: 'plus de 1 000 participantes et participants' },
-    { k: 'SAISON 4 · ÉDITION BALANZAN', t: 'Tu es ici', s: EVENT.place }
-  ];
-  [0.1, 0.36, 0.62, 0.9].forEach((u, n) => {
-    const four = n === 3, size = four ? 0.2 : 0.16 - n * 0.006;
-    const g = new TextGeometry(String(n + 1), { font: assets.font, size, height: 0.04, curveSegments: 6, bevelEnabled: true, bevelThickness: 0.006, bevelSize: 0.005, bevelSegments: 2 });
-    g.computeBoundingBox(); g.translate(-(g.boundingBox.max.x + g.boundingBox.min.x) / 2, 0, -0.02);
-    const mat = new THREE.MeshStandardMaterial({ color: four ? C.arg : 0xEAC46C, roughness: 0.35, metalness: 0.3, emissive: four ? 0x7d2e12 : 0x7a5a1a, emissiveIntensity: four ? 0.7 : 0.35 });
-    const m = new THREE.Mesh(g, mat); const p = curve.getPointAt(u); m.position.set(p.x, 0.0, p.z + 0.02);
-    const grp = new THREE.Group(); grp.add(m); grp.position.copy(m.position); m.position.set(0, 0, 0);
-    const sh = blob(size * 1.8, size * 0.9); sh.position.set(0, 0.002, 0); grp.add(sh);
-    m.userData.n = n; tappables.push(m);
-    road.add(grp); digits.push({ grp, mesh: m, u, n, info: info[n] });
-  });
-
-  // ================= L'ARBRE (scènes 2 à 4)
+  // ================= L'ARBRE (étapes 4 à 6)
   const tree = new THREE.Group(); world.add(tree);
   const gl = assets.gltf.scene;
   let barkSrc, leafSrc; gl.traverse((o) => { if (o.isMesh) { if (o.name.toLowerCase().includes('bark')) barkSrc = o; else leafSrc = o; } });
@@ -325,6 +290,7 @@ async function build(scene, camera, anchorGroup) {
   }
 
   // ------------------------------------------------------------------ états des scènes
+  const TREE = 3, COH = 4, NID = 5;   // étapes : 0-2 = saisons 1 à 3, 3 = balanzan, 4 = cohorte, 5 = Nid
   const S = { scene: 0, t: 0, treeT: 0, riseT: -1, riseDone: false, sel: -1, lost: false, auto: false, runId: 0, slow: 1, coverT: 0, expT: 0, expShown: false };
   const targets = [
     null,
@@ -333,13 +299,15 @@ async function build(scene, camera, anchorGroup) {
     { p: [0, 0, 0.55], s: 0.066 } // 4 : petit balanzan à côté du Nid
   ];
   const BUBBLES = [
-    { k: 'Bamako.ai · Saison 4', t: 'Quatre saisons, une route', s: 'Touche un chiffre pour ouvrir la saison.' },
+    { k: 'Saison 1 · 12-26 mai 2023', t: 'L\'IA', s: 'Le mois de l\'IA au Mali · environ 6 000 participants' },
+    { k: 'Saison 2 · mai-juin 2024', t: 'Architecture', s: 'Décoloniser pour innover · près de 4 000 visiteuses et visiteurs' },
+    { k: 'Saison 3 · 29-31 août 2025', t: 'Soins radicaux', s: 'Radical Care · plus de 1 000 participantes et participants' },
     { k: 'Le lieu des idées', t: 'dyíríw', g: 1, s: '« arbres »  ·  Sous le balanzan' },
     { k: 'La cohorte Waati 1 : Balanzan', t: 'dolí', g: 1, s: '« tenir debout »' },
     { k: EVENT.dates, t: 'Tu viens ?', s: EVENT.place }
   ];
-  const HINTS = ['Touche un chiffre', 'Touche l\'arbre', '', ''];
-  const NEXT = ['Suivant ›', 'Suivant ›', 'Suivant ›', ''];
+  const HINTS = ['', '', '', 'Touche l\'arbre', '', ''];
+  const NEXT = ['Suivant ›', 'Suivant ›', 'Suivant ›', 'Suivant ›', 'Suivant ›', ''];
 
   let bubbleTimer;
   function bubble(b, instant) {
@@ -347,39 +315,37 @@ async function build(scene, camera, anchorGroup) {
     const apply = () => { el.innerHTML = `<div class="k">${b.k}</div><div class="t${b.g ? ' g' : ''}">${b.t}</div><div class="s">${b.s || ''}</div>`; el.classList.remove('swap'); };
     if (instant) apply(); else { el.classList.add('swap'); bubbleTimer = setTimeout(apply, 180); }
   }
-  function dots() { $('dots').innerHTML = [0, 1, 2, 3].map((i) => `<i class="${i === S.scene ? 'on' : ''}"></i>`).join(''); }
+  function dots() { $('dots').innerHTML = [0, 1, 2, 3, 4, 5].map((i) => `<i class="${i === S.scene ? 'on' : ''}"></i>`).join(''); }
   function hint(t) { const h = $('hint'); h.textContent = t; h.style.opacity = t ? 1 : 0; }
 
   function goto(n) {
-    const prev = S.scene; S.scene = Math.max(0, Math.min(3, n)); S.t = 0; S.sel = -1; picker.visible = false;
+    const prev = S.scene; S.scene = Math.max(0, Math.min(NID, n)); S.t = 0; S.sel = -1; picker.visible = false;
     bubble(BUBBLES[S.scene], prev === S.scene); dots(); hint(HINTS[S.scene]);
     $('prev').style.visibility = S.scene === 0 ? 'hidden' : 'visible';
-    $('next').style.display = S.scene === 3 ? 'none' : '';
-    $('next').textContent = S.scene === 2 && S.riseDone ? 'Suivant ›' : NEXT[S.scene];
-    $('answers').classList.toggle('on', S.scene === 3);
-    $('replay').style.display = S.scene === 3 ? '' : 'none';
+    $('next').style.display = S.scene === NID ? 'none' : '';
+    $('next').textContent = NEXT[S.scene];
+    $('answers').classList.toggle('on', S.scene === NID);
+    $('replay').style.display = S.scene === NID ? '' : 'none';
     S.slow = S.auto ? 2.4 : 1;   // en lecture guidée la pousse suit le rythme de la voix
-    if (S.scene === 3) { nid.visible = true; treeSmall.visible = true; burst(new THREE.Vector3(0, 0.5, 0.5), 40, 0.7, 0.55); S.nidBurst = 0; }
-    if (S.scene <= 1) { S.expT = 0; S.expShown = false; }
-    if (S.scene === 1) S.scanShown = false;
-    if (S.scene === 1 && S.treeT === 0) S.treeT = 0.0001;
-    if (S.scene === 0) { S.treeT = 0; }
-    if (S.scene === 2 && !S.riseDone) triggerRise();
+    if (S.scene === NID) { nid.visible = true; treeSmall.visible = true; burst(new THREE.Vector3(0, 0.5, 0.5), 40, 0.7, 0.55); S.nidBurst = 0; }
+    if (S.scene <= TREE) { S.expT = 0; S.expShown = false; }
+    if (S.scene === TREE) S.scanShown = false;
+    if (S.scene === TREE && S.treeT === 0) S.treeT = 0.0001;
+    if (S.scene < TREE) { S.treeT = 0; }
+    if (S.scene === COH && !S.riseDone) triggerRise();
   }
-  function triggerRise() { S.riseT = 0; S.riseDone = true; lights.visible = SHOW_LIGHTS; people.visible = true; cohort.reset(); }
+    function triggerRise() { S.riseT = 0; S.riseDone = true; lights.visible = SHOW_LIGHTS; people.visible = true; cohort.reset(); }
 
   // ------------------------------------------------------------------ lecture guidée avec voix off
   const SEQ = [
-    { scene: 0, clip: 's1' },
-    { scene: 0, clip: 'd1', digit: 0 }, { scene: 0, clip: 'd2', digit: 1 }, { scene: 0, clip: 'd3', digit: 2 }, { scene: 0, clip: 'd4', digit: 3 },
-    { scene: 1, clip: 's2' }, { scene: 2, clip: 's3' }, { scene: 3, clip: 's4' }
+    { scene: 0, clip: 'k1' }, { scene: 1, clip: 'k2' }, { scene: 2, clip: 'k3' }, { scene: 2, clip: 'd4' },
+    { scene: TREE, clip: 's2' }, { scene: COH, clip: 's3' }, { scene: NID, clip: 's4' }
   ];
-  const SCENE_CLIP = ['s1', 's2', 's3', 's4'];
+  const SCENE_CLIP = ['k1', 'k2', 'k3', 's2', 's3', 's4'];
   function runStep(i, id) {
     if (!S.auto || id !== S.runId) return;
     const st = SEQ[i];
     if (i === 0 || st.scene !== S.scene) goto(st.scene);
-    if (st.digit !== undefined) { const d = digits[st.digit]; d.pop = 0; S.sel = d.n; bubble(d.info); hint(''); }
     if (i === 0) hint('');
     playClip(st.clip, () => {
       if (!S.auto || id !== S.runId) return;
@@ -389,8 +355,8 @@ async function build(scene, camera, anchorGroup) {
   // Reprend la séquence à une scène donnée : « Suivant » / « Retour » sautent, puis l'enchaînement automatique continue.
   function startAuto(scene = 0) {
     stopVoice(); S.auto = true; S.runId++; S.coverT = 0;
-    if (scene <= 1) { S.riseDone = false; S.riseT = -1; }
-    if (scene === 0) { S.treeT = 0; digits.forEach((d) => { d.pop = undefined; }); }
+    if (scene <= TREE) { S.riseDone = false; S.riseT = -1; }
+    if (scene < TREE) S.treeT = 0;
     const i = SEQ.findIndex((s) => s.scene === scene);
     S.scene = -1;            // force la réinitialisation de la scène à l'entrée de runStep
     runStep(i, S.runId);
@@ -401,9 +367,8 @@ async function build(scene, camera, anchorGroup) {
   function pick(ev) {
     const r = renderer_dom().getBoundingClientRect();
     ndc.set(((ev.clientX - r.left) / r.width) * 2 - 1, -((ev.clientY - r.top) / r.height) * 2 + 1); ray.setFromCamera(ndc, camera);
-    if (S.scene === 0) { const h = ray.intersectObjects(tappables, false)[0]; if (h) { const d = digits[h.object.userData.n]; d.pop = 0; S.sel = d.n; bubble(d.info); hint(''); } }
-    else if (S.scene === 1) { const h = ray.intersectObjects(treeMain.children, false)[0]; if (h) { burst(new THREE.Vector3(0, 0.55, 0.62), 22, 0.5, -0.25, 0xF9D58B); bubble({ k: 'Sous le balanzan', t: 'Matières, paroles et sciences en dialogue', s: 'Faidherbia albida · l\'arbre qui garde ses feuilles en saison sèche' }); hint(''); } }
-    else if (S.scene === 2 && S.riseDone) {
+    if (S.scene === TREE) { const h = ray.intersectObjects(treeMain.children, false)[0]; if (h) { burst(new THREE.Vector3(0, 0.55, 0.62), 22, 0.5, -0.25, 0xF9D58B); bubble({ k: 'Sous le balanzan', t: 'Matières, paroles et sciences en dialogue', s: 'Faidherbia albida · l\'arbre qui garde ses feuilles en saison sèche' }); hint(''); } }
+    else if (S.scene === COH && S.riseDone) {
       const h = SHOW_LIGHTS ? ray.intersectObject(lights)[0] : null;
       if (h) { const i = h.index; picker.position.set(lpos[i * 3], lpos[i * 3 + 1], lpos[i * 3 + 2]); picker.visible = true; S.sel = i;
         bubble({ k: 'Waati 1 : Balanzan', t: cities[i], s: 'Filière : ' + filieres[i % 4] }); hint(''); }
@@ -415,7 +380,7 @@ async function build(scene, camera, anchorGroup) {
     t.classList.add('on'); $('toastx').onclick = () => t.classList.remove('on'); if (btn) $('toastbtn').onclick = fn;
   }
   function wire() {
-    $('next').onclick = () => startAuto(Math.min(3, S.scene + 1));
+    $('next').onclick = () => startAuto(Math.min(NID, S.scene + 1));
     $('prev').onclick = () => startAuto(Math.max(0, S.scene - 1));
     $('replay').onclick = () => startAuto();
     $('mute').onclick = () => { muted = !muted; voice.muted = muted; $('mute').textContent = muted ? 'Son coupé' : 'Son activé'; };
@@ -432,36 +397,29 @@ async function build(scene, camera, anchorGroup) {
   function update(dt) {
     S.t += dt; const t = S.t;
     S.coverT += dt; const cv = ease.inout(clamp01(S.coverT / 1.6)); cover.material.opacity = cv * COVER_OPACITY; cover.visible = cv > 0.002;   // fondu en filtre
-    // ---- scène 1 : la route se trace, les chiffres se dressent
-    const sc1 = S.scene === 0, drawT = sc1 ? clamp01(t / 2.6) : 0;
-    ribbon.geometry.setDrawRange(0, Math.floor(N * ease.inout(drawT)) * 6);
-    dashes.children.forEach((d) => { d.visible = d.userData.i / N <= ease.inout(drawT); });
-    road.visible = sc1 || t < 0.7;
-    const roadK = sc1 ? 1 : 1 - clamp01(t / 0.6); road.scale.setScalar(Math.max(0.001, roadK)); road.position.y = 0;
-    digits.forEach((d, i) => { const a = sc1 ? clamp01((t - 0.35 - d.u * 2.1) / 0.5) : 0; const bob = sc1 ? 1 + Math.sin(t * 2.2 + i) * 0.015 : 1;
-      let pop = 1; if (d.pop !== undefined) { d.pop += dt; pop = 1 + Math.sin(clamp01(d.pop / 0.45) * Math.PI) * 0.22; }
-      const sel = (S.sel === d.n && sc1) ? 1.12 : 1; d.grp.scale.setScalar(Math.max(0.001, ease.back(a) * bob * pop * sel)); });
+    // ---- étapes 1 à 3 : illustrations 3D des saisons (elles se dissolvent en fondu quand on passe à la suivante)
+    seasons.update(dt, S.scene, rdom ? rdom.height : 900, camera.fov);
     // ---- arbre
-    if (S.scene >= 1) S.treeT += dt; else S.treeT = 0;
-    const tt = S.scene === 1 ? S.t / S.slow : (S.scene > 1 ? 99 : 0);
-    barkMat.userData.U.uGrowth.value = S.scene === 0 ? 0 : ease.inout(clamp01(tt / 4.6)) * 21.5;
-    barkMat.userData.U.uGirth.value = S.scene === 0 ? 0 : ease.out(clamp01(tt / 5));
-    leafMat.userData.U.uGrowth.value = S.scene === 0 ? 0 : ease.inout(clamp01((tt - 3.6) / 3.2)) * 9.4;
+    if (S.scene >= TREE) S.treeT += dt; else S.treeT = 0;
+    const tt = S.scene === TREE ? S.t / S.slow : (S.scene > TREE ? 99 : 0);
+    barkMat.userData.U.uGrowth.value = S.scene < TREE ? 0 : ease.inout(clamp01(tt / 4.6)) * 21.5;
+    barkMat.userData.U.uGirth.value = S.scene < TREE ? 0 : ease.out(clamp01(tt / 5));
+    leafMat.userData.U.uGrowth.value = S.scene < TREE ? 0 : ease.inout(clamp01((tt - 3.6) / 3.2)) * 9.4;
     // ---- scan LiDAR : le plan monte du sol à la cime ; dessous, le feuillage devient un nuage de points
     const scanStart = S.slow > 1 ? 20 : 7.5, scanDur = 4.2;
-    const prog = S.scene === 1 ? clamp01((S.t - scanStart) / scanDur) : (S.scene >= 2 ? 1 : 0);
+    const prog = S.scene === TREE ? clamp01((S.t - scanStart) / scanDur) : (S.scene > TREE ? 1 : 0);
     SCAN.value = prog >= 1 ? 99 : (prog > 0 ? -0.6 + ease.inout(prog) * 14.4 : -100);
     CLOUD.uTime.value += dt; CLOUD.uK.value = (rdom ? rdom.height : 900) / (2 * Math.tan(camera.fov * Math.PI / 360));
-    if (S.scene >= 2 || (S.scene === 1 && prog >= 1 && S.t > scanStart + scanDur + 1)) S.expT += dt;
+    if (S.scene > TREE || (S.scene === TREE && prog >= 1 && S.t > scanStart + scanDur + 1)) S.expT += dt;
     const expP = clamp01(S.expT / 3.6); CLOUD.uExp.value = expP;
-    if (S.expT > 0 && !S.expShown && S.scene === 1) { S.expShown = true; bubble({ k: 'Cosmos', t: 'Le balanzan devient poussière d\'étoiles', s: 'Chaque point rejoint le ciel.' }); }
+    if (S.expT > 0 && !S.expShown && S.scene === TREE) { S.expShown = true; bubble({ k: 'Cosmos', t: 'Le balanzan devient poussière d\'étoiles', s: 'Chaque point rejoint le ciel.' }); }
     scanRing.visible = prog > 0 && prog < 1; scanRing.position.y = Math.max(0, SCAN.value); scanRing.material.opacity = 0.9 * Math.sin(prog * Math.PI);
-    if (S.scene === 1 && prog > 0 && !S.scanShown) { S.scanShown = true; bubble({ k: 'Scan LiDAR', t: 'Le balanzan en nuage de points', s: 'Chaque point est une mesure laser.' }); hint(''); }
-    const tg = targets[Math.max(1, S.scene)] || targets[1]; const k = 1 - Math.pow(0.0015, dt);
+    if (S.scene === TREE && prog > 0 && !S.scanShown) { S.scanShown = true; bubble({ k: 'Scan LiDAR', t: 'Le balanzan en nuage de points', s: 'Chaque point est une mesure laser.' }); hint(''); }
+    const tg = targets[Math.max(1, S.scene - 2)] || targets[1]; const k = 1 - Math.pow(0.0015, dt);
     tree.position.x += (tg.p[0] - tree.position.x) * k; tree.position.z += (tg.p[2] - tree.position.z) * k;
     const ts = tree.scale.x + (tg.s - tree.scale.x) * k; tree.scale.setScalar(ts);
     treeBlob.scale.setScalar(1 / Math.max(ts, 0.001) * 0.078);
-    tree.visible = S.scene >= 1;
+    tree.visible = S.scene >= TREE;
     treeBlob.material.opacity = ease.inout(clamp01(tt / 3)) * (1 - expP);
     treeSmall.scale.setScalar(targets[3].s); treeSmall.position.set(targets[3].p[0], 0, targets[3].p[2]);
     treeSmall.visible = false;   // le balanzan est devenu un ciel d'étoiles : plus de petit arbre à l'étape 4
@@ -470,13 +428,13 @@ async function build(scene, camera, anchorGroup) {
       for (let i = 0; i < NL; i++) { const a = ease.out(clamp01((S.riseT - ldel[i]) / 1.4)); lpos[i * 3 + 1] = lfin[i * 3 + 1] * a + Math.sin(S.riseT * 1.3 + i) * 0.012 * a; }
       lg.attributes.position.needsUpdate = true; lights.material.opacity = Math.min(1, S.riseT / 0.8);
       cohort.update(dt); }
-    lights.visible = SHOW_LIGHTS && S.riseT >= 0 && S.scene >= 2; people.visible = S.riseT >= 0 && S.scene === 2;
-    if (S.scene === 3 && SHOW_LIGHTS) { lights.visible = S.riseT >= 0; lights.material.opacity = 0.55; }
+    lights.visible = SHOW_LIGHTS && S.riseT >= 0 && S.scene >= COH; people.visible = S.riseT >= 0 && S.scene === COH;
+    if (S.scene === NID && SHOW_LIGHTS) { lights.visible = S.riseT >= 0; lights.material.opacity = 0.55; }
     if (picker.visible) picker.scale.setScalar(0.12 + Math.sin(t * 6) * 0.015);
     // ---- Nid
-    nid.visible = S.scene === 3; nid.scale.setScalar(1);
+    nid.visible = S.scene === NID; nid.scale.setScalar(1);
     {
-      const fa = S.scene === 3 ? ease.inout(clamp01((S.t - 0.3) / 2.2)) : 0;          // fondu de 0,3 s à 2,5 s
+      const fa = S.scene === NID ? ease.inout(clamp01((S.t - 0.3) / 2.2)) : 0;          // fondu de 0,3 s à 2,5 s
       if (Math.abs(fa - nidFade) > 0.002 || fa === 0 || fa === 1) { nidFade = fa;
         nidMats.forEach((m) => { const tr = fa < 0.999; if (m.transparent !== tr) { m.transparent = tr; m.needsUpdate = true; } m.opacity = fa; m.depthWrite = true; }); }
       nidBlob.scale.setScalar(1); if (nidBlob.material) { nidBlob.material.transparent = true; nidBlob.material.opacity = (nidBlob.material.userData.o0 ??= nidBlob.material.opacity) * fa; }

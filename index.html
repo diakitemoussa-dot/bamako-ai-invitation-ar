@@ -1,0 +1,133 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover,user-scalable=no">
+<meta name="theme-color" content="#55415D">
+<title>Bamako.ai · Saison 4 · Tu viens ?</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Lato:wght@400;700&family=Rubik:wght@500;800&display=swap" rel="stylesheet">
+<style>
+  /* Charte Kabakoo : aubergine #55415D, crème #F8F3EA, or #F9D58B, lavande #C3A5C7. Angles arrondis partout. Polices Rubik + Lato.
+     Accent S4 : argile #B85D3B (Direction artistique Édition Balanzan). */
+  :root{
+    --aubergine:#55415D; --nuit:#2B1B3D; --creme:#F8F3EA; --or:#F9D58B; --lavande:#C3A5C7; --argile:#B85D3B;
+    --display:'Rubik',system-ui,sans-serif; --body:'Lato',system-ui,sans-serif;
+    --safe-b:env(safe-area-inset-bottom,0px); --safe-t:env(safe-area-inset-top,0px);
+  }
+  *{box-sizing:border-box;-webkit-tap-highlight-color:transparent}
+  html,body{margin:0;height:100%;overflow:hidden;background:#000;font-family:var(--body);color:var(--nuit);overscroll-behavior:none;touch-action:manipulation}
+  #ar{position:fixed;inset:0;overflow:hidden}
+  #ar video{object-fit:cover}
+  button{font:inherit;cursor:pointer;border:0}
+
+  /* ---- Accueil ---- */
+  #intro{position:fixed;inset:0;z-index:30;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:18px;padding:28px;text-align:center;
+    background:radial-gradient(120% 90% at 50% 0%,#6a5273 0%,#55415D 45%,#2B1B3D 100%);color:var(--creme)}
+  #intro .eyebrow{font:800 12px var(--display);letter-spacing:.12em;text-transform:uppercase;color:var(--or);max-width:92vw}
+  #intro h1{font:800 clamp(34px,10vw,52px)/1.05 var(--display);margin:0;text-wrap:balance}
+  #intro h1 span{color:var(--or)}
+  #intro p{margin:0;max-width:30ch;font-size:17px;line-height:1.45;color:#eadff0}
+  #intro .card-hint{width:120px;aspect-ratio:800/1100;border-radius:14px;border:3px solid var(--or);background:url(public/img/card.png) center/cover;box-shadow:0 14px 30px rgba(0,0,0,.4);transform:rotate(-4deg)}
+  .btn{display:inline-flex;align-items:center;justify-content:center;gap:8px;min-height:52px;padding:0 28px;border-radius:999px;background:var(--or);color:var(--nuit);font:800 17px var(--display);box-shadow:0 8px 22px rgba(0,0,0,.3)}
+  .btn:active{transform:scale(.97)}
+  .btn.ghost{background:transparent;color:var(--creme);border:2px solid rgba(248,243,234,.7);box-shadow:none;min-height:44px;font-size:14px;padding:0 18px}
+  #intro small{color:#c9b7d0;font-size:13px;max-width:34ch}
+  #loadbar{width:min(260px,70vw);height:8px;border-radius:99px;background:rgba(255,255,255,.18);overflow:hidden}
+  #loadbar i{display:block;height:100%;width:0;border-radius:99px;background:var(--or);transition:width .25s}
+
+  /* ---- Recherche de la carte ---- */
+  #scan{position:fixed;inset:0;z-index:12;display:none;flex-direction:column;align-items:center;justify-content:center;gap:16px;pointer-events:none;padding:24px;text-align:center}
+  #scan.on{display:flex}
+  #scan .frame{width:min(62vw,300px);aspect-ratio:800/1100;border-radius:22px;border:3px dashed var(--or);box-shadow:0 0 0 100vmax rgba(43,27,61,.55);animation:pulse 1.8s ease-in-out infinite}
+  #scan .msg{background:var(--creme);color:var(--nuit);border-radius:999px;padding:10px 20px;font:700 15px var(--body);max-width:90vw}
+  @keyframes pulse{50%{border-color:#fff}}
+
+  /* ---- Interface des scènes ---- */
+  #hud{position:fixed;inset:0;z-index:10;pointer-events:none;display:none}
+  #hud.on{display:block}
+  #bubble{position:absolute;left:50%;top:calc(14px + var(--safe-t));transform:translateX(-50%);width:min(92vw,420px);background:var(--creme);border-radius:22px;padding:12px 18px 13px;text-align:center;box-shadow:0 10px 26px rgba(43,27,61,.35);transition:opacity .25s,transform .25s}
+  #bubble.swap{opacity:0;transform:translateX(-50%) translateY(-8px)}
+  #bubble .k{font:800 11px var(--display);letter-spacing:.14em;text-transform:uppercase;color:var(--argile)}
+  #bubble .t{font:800 20px/1.15 var(--display);color:var(--aubergine);margin-top:3px}
+  #bubble .t.g{font:500 30px/1.05 'Gentium Book Plus','Gentium Book Basic',Georgia,serif}
+  #bubble .s{font:400 13.5px/1.35 var(--body);color:#6B5A70;margin-top:3px}
+  #bubble .s em{font-family:'Gentium Book Plus',Georgia,serif;color:var(--argile)}
+  #dots{position:absolute;left:0;right:0;top:calc(var(--safe-t) + 118px);display:flex;justify-content:center;gap:8px}
+  #dots i{width:9px;height:9px;border-radius:99px;background:rgba(248,243,234,.45)}
+  #dots i.on{background:var(--or);width:26px}
+  #bottom{position:absolute;left:0;right:0;bottom:calc(16px + var(--safe-b));display:flex;flex-direction:column;align-items:center;gap:10px;pointer-events:none}
+  #bottom .btn{pointer-events:auto}
+  #answers{display:none;gap:8px;pointer-events:auto;flex-wrap:wrap;justify-content:center;max-width:94vw}
+  #answers .btn{min-height:46px;padding:0 20px;font-size:15px}
+  #answers.on{display:flex}
+  #hint{font:700 13px var(--body);color:var(--creme);background:rgba(43,27,61,.72);padding:7px 14px;border-radius:999px;pointer-events:none;transition:opacity .3s}
+  #nav{display:flex;gap:10px;pointer-events:auto}
+  #lost{position:fixed;left:50%;bottom:calc(88px + var(--safe-b));transform:translateX(-50%);z-index:11;background:var(--creme);color:var(--nuit);border-radius:999px;padding:9px 18px;font:700 14px var(--body);display:none;box-shadow:0 8px 20px rgba(0,0,0,.3)}
+  #lost.on{display:block}
+  #sub{display:none;max-width:min(92vw,420px);background:rgba(43,27,61,.86);color:var(--creme);border-radius:18px;padding:10px 16px;text-align:center;font:400 15px/1.38 var(--body);box-shadow:0 8px 22px rgba(0,0,0,.3);pointer-events:none}
+  #sub.on{display:block}
+  #snd{position:fixed;left:50%;top:42%;transform:translateX(-50%);z-index:25;background:var(--or);color:var(--nuit);border-radius:999px;padding:14px 24px;font:800 16px var(--display);display:none;pointer-events:none;box-shadow:0 12px 30px rgba(0,0,0,.45);animation:pulse2 1.4s ease-in-out infinite;text-align:center;max-width:88vw}
+  @keyframes pulse2{50%{transform:translateX(-50%) scale(1.06)}}
+  #snd.on{display:block}
+  #toast{position:fixed;left:50%;top:50%;transform:translate(-50%,-50%) scale(.9);z-index:20;background:var(--creme);border-radius:24px;padding:18px 22px;text-align:center;width:min(86vw,340px);box-shadow:0 18px 44px rgba(0,0,0,.4);opacity:0;pointer-events:none;transition:.25s}
+  #toast.on{opacity:1;transform:translate(-50%,-50%) scale(1);pointer-events:auto}
+  #toast b{display:block;font:800 22px var(--display);color:var(--aubergine)}
+  #toast p{margin:6px 0 12px;font-size:15px;color:#6B5A70}
+  #err{position:fixed;inset:0;z-index:40;display:none;align-items:center;justify-content:center;padding:28px;text-align:center;background:var(--aubergine);color:var(--creme);font-size:17px;line-height:1.5}
+  #err.on{display:flex}
+  #err div{max-width:34ch}
+  #err b{display:block;font:800 24px var(--display);color:var(--or);margin-bottom:8px}
+</style>
+<script type="importmap">
+{ "imports": {
+  "three": "https://unpkg.com/three@0.160.1/build/three.module.js",
+  "three/addons/": "https://unpkg.com/three@0.160.1/examples/jsm/",
+  "mindar-image-three": "https://cdn.jsdelivr.net/npm/mind-ar@1.2.5/dist/mindar-image-three.prod.js"
+} }
+</script>
+</head>
+<body>
+<div id="ar"></div>
+
+<section id="intro">
+  <div class="eyebrow">Bamako.ai · Saison 4 · Édition Balanzan</div>
+  <div class="card-hint" aria-hidden="true"></div>
+  <h1>Tu viens <span>?</span></h1>
+  <p>Pointe ton téléphone vers la carte d'invitation. Elle va prendre vie devant toi.</p>
+  <div id="loadbar" aria-hidden="true"><i></i></div>
+  <button class="btn" id="start" disabled style="display:none">Chargement…</button>
+  <div id="intro-status" style="font:700 15px var(--body);color:var(--or)">Chargement…</div>
+  <small>Autorise la caméra quand ton téléphone te le demande. Rien n'est enregistré. Tiens la carte debout, bien éclairée.</small>
+</section>
+
+<div id="scan"><div class="frame"></div><div class="msg">Cadre la carte en entier</div></div>
+
+<div id="hud">
+  <div id="bubble"></div>
+  <button class="btn ghost" id="mute" style="position:absolute;right:12px;top:calc(var(--safe-t) + 118px);pointer-events:auto;min-height:34px;padding:0 12px;font-size:12px;background:rgba(43,27,61,.6)">Son activé</button>
+  <div id="dots"></div>
+  <div id="bottom">
+    <div id="sub"></div>
+    <div id="hint"></div>
+    <div id="answers">
+      <button class="btn" id="yes">Oui, je viens</button>
+      <button class="btn ghost" id="maybe">Peut-être</button>
+      <button class="btn ghost" id="no">Pas cette fois</button>
+    </div>
+    <div id="nav">
+      <button class="btn ghost" id="prev">‹ Retour</button>
+      <button class="btn ghost" id="replay" style="display:none">Rejouer ↺</button>
+      <button class="btn" id="next">Suivant ›</button>
+    </div>
+  </div>
+</div>
+<div id="lost">Cherche la carte…</div>
+<div id="toast"></div>
+<div id="err"><div><b>Oups</b><span id="errmsg"></span><br><br><button class="btn" onclick="location.reload()">Réessayer</button></div></div>
+<div id="snd">🔊 Touche l'écran pour activer la voix</div>
+
+<script type="module" src="js/app.js"></script>
+</body>
+</html>
